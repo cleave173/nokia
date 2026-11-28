@@ -209,6 +209,7 @@ object ShellStateMachine {
             is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
             is ShellScreen.ServiceMenu -> activateServiceMenuItem(state, screen.selectedIndex)
             is ShellScreen.AdminPinChange -> submitNewAdminPin(state, screen)
+            is ShellScreen.CallError -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
             is ShellScreen.UssdResult,
             is ShellScreen.AdminStatusView -> ShellReduceResult(state)
         }
@@ -298,6 +299,7 @@ object ShellStateMachine {
 
             is ShellScreen.Menu,
             is ShellScreen.UssdResult,
+            is ShellScreen.CallError,
             is ShellScreen.ServiceMenu -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
         }
     }
@@ -336,6 +338,7 @@ object ShellStateMachine {
             is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
             is ShellScreen.ServiceMenu -> activateServiceMenuItem(state, screen.selectedIndex)
             is ShellScreen.AdminPinChange -> submitNewAdminPin(state, screen)
+            is ShellScreen.CallError -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
             is ShellScreen.UssdResult,
             is ShellScreen.AdminStatusView -> ShellReduceResult(state)
         }
@@ -604,6 +607,7 @@ object ShellStateMachine {
             is ShellScreen.Menu,
             is ShellScreen.Dialer,
             is ShellScreen.UssdResult,
+            is ShellScreen.CallError,
             is ShellScreen.AdminPinPrompt,
             is ShellScreen.ServiceMenu -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
         }

@@ -29,6 +29,7 @@ import kz.nokia.shell.kiosk.AdminPinStore
 import kz.nokia.shell.kiosk.InMemoryAdminPinStore
 import kz.nokia.shell.kiosk.KioskController
 import kz.nokia.shell.kiosk.KioskSystemStatus
+import kz.nokia.shell.phone.KazakhstanPhoneUtils
 import kz.nokia.shell.system.BatteryState
 import kz.nokia.shell.system.ClockState
 import kz.nokia.shell.system.FlashlightController
@@ -263,7 +264,19 @@ class ShellViewModel(
 
     private fun executeEffect(effect: ShellEffect) {
         when (effect) {
-            is ShellEffect.PlaceCall -> callExecutor.placeCall(effect.rawNumber)
+            is ShellEffect.PlaceCall -> {
+                val started = callExecutor.placeCall(effect.rawNumber)
+                if (!started) {
+                    navState.update { current ->
+                        current.copy(
+                            screen = ShellScreen.CallError(
+                                rawNumber = effect.rawNumber,
+                                message = buildCallErrorMessage(effect.rawNumber)
+                            )
+                        )
+                    }
+                }
+            }
 
             is ShellEffect.SendUssd -> {
                 ussdExecutor.sendUssd(effect.code) { response ->
@@ -372,6 +385,14 @@ class ShellViewModel(
             is ShellEffect.SaveAdminPin -> {
                 adminPinStore.updatePin(effect.newPin)
             }
+        }
+    }
+
+    private fun buildCallErrorMessage(rawNumber: String): String {
+        return if (KazakhstanPhoneUtils.isKazakhstanEmergency(rawNumber)) {
+            "Не удалось открыть экстренный вызов.\nПроверьте SIM и права в *#9999#"
+        } else {
+            "Не удалось выполнить вызов.\nПроверьте права телефона в *#9999#"
         }
     }
 

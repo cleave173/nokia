@@ -405,4 +405,20 @@ class ShellStateMachineTest {
             assertEquals(regularScreen, untouched.state.screen)
         }
     }
+
+    @Test
+    fun `call error screen returns cleanly to Home from any dismiss action`() {
+        val errorState = ShellNavState(ShellScreen.CallError("+77012345678", "Ошибка"))
+        listOf(
+            ShellAction.PressLeftSoft,
+            ShellAction.PressRightSoft,
+            ShellAction.LongPressRightSoft,
+            ShellAction.PressOk,
+            ShellAction.PressRed,
+            ShellAction.PressSystemBack
+        ).forEach { dismissAction ->
+            val dismissed = ShellStateMachine.reduce(errorState, dismissAction, testContext)
+            assertEquals(ShellScreen.Home, dismissed.state.screen)
+        }
+    }
 }

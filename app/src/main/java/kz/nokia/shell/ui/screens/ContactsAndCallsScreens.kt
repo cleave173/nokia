@@ -427,6 +427,69 @@ fun UssdResultLcdContent(
     }
 }
 
+/**
+ * Экран уведомления при сбое исходящего вызова на LCD Nokia.
+ */
+@Composable
+fun CallErrorLcdContent(
+    screen: ShellScreen.CallError,
+    onConfirmClick: () -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val formattedNumber = KazakhstanPhoneUtils.formatForLcd(screen.rawNumber)
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "ОШИБКА ВЫЗОВА",
+                color = NokiaColors.LcdInkSecondary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.8.sp
+            )
+            if (formattedNumber.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = formattedNumber,
+                    color = NokiaColors.LcdInkPrimary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Black,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = screen.message,
+                color = NokiaColors.LcdInkPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 19.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        LcdSoftBar(
+            leftLabel = "ОК",
+            onLeftClick = onConfirmClick,
+            rightLabel = "Назад",
+            onRightClick = onBackClick
+        )
+    }
+}
+
 @Composable
 private fun LcdSimpleNotice(
     header: String,

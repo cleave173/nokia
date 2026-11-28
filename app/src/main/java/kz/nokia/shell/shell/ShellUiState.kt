@@ -121,6 +121,11 @@ sealed interface ShellScreen {
         val scrollOffset: Int = 0
     ) : ShellScreen
 
+    data class CallError(
+        val rawNumber: String,
+        val message: String
+    ) : ShellScreen
+
     data class AdminPinPrompt(
         val enteredPin: String = "",
         val errorMessage: String? = null

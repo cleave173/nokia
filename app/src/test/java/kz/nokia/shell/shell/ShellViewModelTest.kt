@@ -249,6 +249,86 @@ class ShellViewModelTest {
         viewModel.dispatch(ShellAction.PressOk)
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), viewModel.uiState.value.screen)
 
+        // System HOME and ON_STOP auto-lock behavior in ViewModel
+        viewModel.dispatch(ShellAction.CloseAdminIfOpen)
+        assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals(ShellScreen.Menu(0), viewModel.uiState.value.screen)
+        viewModel.dispatch(ShellAction.ReturnHome)
+        assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
+
         collectorScope.cancel()
+    }
+
+    @Test
+    fun `failed callExecutor transitions to CallError from dialer, contacts, call log, and speed dial`() {
+        val battery = MutableStateFlow(BatteryState(percent = 70, isCharging = false))
+        val network = MutableStateFlow(NetworkState(operatorName = "Beeline", signalBars = 4, hasSim = true))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "16:10", dateFormatted = "Сб, 28.11.2026"))
+        val contacts = MutableStateFlow<ContactsLoadState>(
+            ContactsLoadState.Loaded(
+                listOf(ContactItem(1L, "Серик", "+77012345678", "7012345678"))
+            )
+        )
+        val calls = MutableStateFlow<CallLogLoadState>(
+            CallLogLoadState.Loaded(
+                listOf(CallLogEntry(1L, "112", "112", "112", CallLogDirection.OUTGOING, 1000L, "16:00"))
+            )
+        )
+        val speedDial = InMemorySpeedDialStore().apply {
+            assign('2', "Серик", "+77012345678")
+        }
+
+        val attemptedNumbers = mutableListOf<String>()
+        val viewModel = ShellViewModel(
+            batteryFlow = battery,
+            networkFlow = network,
+            clockFlow = clock,
+            contactsFlow = contacts,
+            callLogFlow = calls,
+            speedDialStore = speedDial,
+            callExecutor = { number ->
+                attemptedNumbers += number
+                false
+            }
+        )
+
+        // 1. Call from Dialer fails -> CallError
+        "87012345678".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
+        viewModel.dispatch(ShellAction.PressGreenCall)
+        val dialerError = viewModel.uiState.value.screen as ShellScreen.CallError
+        assertEquals("87012345678", dialerError.rawNumber)
+        assertTrue(dialerError.message.contains("выполнить вызов"))
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
+
+        // 2. Call from Contacts fails -> CallError
+        viewModel.dispatch(ShellAction.PressRightSoft)
+        viewModel.dispatch(ShellAction.PressGreenCall)
+        val contactsError = viewModel.uiState.value.screen as ShellScreen.CallError
+        assertEquals("+77012345678", contactsError.rawNumber)
+        viewModel.dispatch(ShellAction.PressRightSoft)
+        assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
+
+        // 3. Emergency call from Call Log fails -> emergency CallError
+        viewModel.dispatch(ShellAction.PressGreenCall)
+        viewModel.dispatch(ShellAction.PressOk)
+        val emergencyError = viewModel.uiState.value.screen as ShellScreen.CallError
+        assertEquals("112", emergencyError.rawNumber)
+        assertTrue(emergencyError.message.contains("экстренный вызов"))
+        viewModel.dispatch(ShellAction.PressRed)
+        assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
+
+        // 4. Speed dial 2 from Home fails -> CallError
+        viewModel.dispatch(ShellAction.LongPressDigit('2'))
+        val speedDialError = viewModel.uiState.value.screen as ShellScreen.CallError
+        assertEquals("+77012345678", speedDialError.rawNumber)
+        viewModel.dispatch(ShellAction.PressLeftSoft)
+        assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
+
+        assertEquals(
+            listOf("87012345678", "+77012345678", "112", "+77012345678"),
+            attemptedNumbers
+        )
     }
 }

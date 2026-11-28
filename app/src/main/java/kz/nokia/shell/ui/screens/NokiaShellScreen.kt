@@ -163,6 +163,13 @@ fun NokiaShellScreen(
                 modifier = Modifier.weight(1f)
             )
 
+            is ShellScreen.CallError -> CallErrorLcdContent(
+                screen = screen,
+                onConfirmClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressOk) },
+                onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
             is ShellScreen.AdminPinPrompt -> AdminPinPromptLcdContent(
                 screen = screen,
                 onLoginClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
