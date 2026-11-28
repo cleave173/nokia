@@ -207,10 +207,10 @@ class ShellViewModelTest {
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), viewModel.uiState.value.screen)
         assertEquals(1, refreshCount)
 
-        // Trigger Dialer, Home, and Settings host actions
-        viewModel.dispatch(ShellAction.PressDigit('2'))
-        viewModel.dispatch(ShellAction.PressDigit('3'))
-        viewModel.dispatch(ShellAction.PressDigit('6'))
+        // Trigger Dialer (4), Home (5), and Settings (8) host actions
+        viewModel.dispatch(ShellAction.PressDigit('4'))
+        viewModel.dispatch(ShellAction.PressDigit('5'))
+        viewModel.dispatch(ShellAction.PressDigit('8'))
         assertEquals(
             listOf(
                 AdminHostAction.RequestDialerRole,
@@ -220,8 +220,8 @@ class ShellViewModelTest {
             emittedActions
         )
 
-        // Change PIN to 2580
-        viewModel.dispatch(ShellAction.PressDigit('7'))
+        // Change PIN to 2580 (item 9)
+        viewModel.dispatch(ShellAction.PressDigit('9'))
         assertEquals(ShellScreen.AdminPinChange(), viewModel.uiState.value.screen)
         "2580".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
         viewModel.dispatch(ShellAction.PressOk)
@@ -234,8 +234,8 @@ class ShellViewModelTest {
             viewModel.uiState.value.screen
         )
 
-        // Exit to Home and verify old PIN is rejected while new PIN 2580 unlocks
-        viewModel.dispatch(ShellAction.PressDigit('8'))
+        // Exit to Home (item 10 / '0' key) and verify old PIN is rejected while new PIN 2580 unlocks
+        viewModel.dispatch(ShellAction.PressDigit('0'))
         assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
 
         "*#9999#".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
@@ -433,5 +433,75 @@ class ShellViewModelTest {
         viewModel.dispatch(ShellAction.PressRed)
         viewModel.dispatch(ShellAction.LongPressDigit('#'))
         assertEquals(1, longPressConfirmCount)
+    }
+
+    @Test
+    fun `manages speed dial 2-9 slots from service menu and saves new contact via contactAdder`() {
+        val battery = MutableStateFlow(BatteryState(percent = 85, isCharging = false))
+        val network = MutableStateFlow(NetworkState(operatorName = "Kcell", signalBars = 4, hasSim = true))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "18:00", dateFormatted = "Сб, 28.11.2026"))
+        val contacts = MutableStateFlow<ContactsLoadState>(
+            ContactsLoadState.Loaded(
+                listOf(ContactItem(77L, "Дочь Алия", "+77015556677", "7015556677"))
+            )
+        )
+        val speedDial = InMemorySpeedDialStore()
+        val addedContacts = mutableListOf<Pair<String, String>>()
+        var shouldSucceedSave = false
+
+        val viewModel = ShellViewModel(
+            batteryFlow = battery,
+            networkFlow = network,
+            clockFlow = clock,
+            contactsFlow = contacts,
+            speedDialStore = speedDial,
+            contactAdder = { name, phone ->
+                addedContacts += name to phone
+                shouldSucceedSave
+            }
+        )
+
+        // Enter *#9999# -> 0000 -> 2. Speed dial manager -> assign slot 2 to Дочь Алия -> clear slot 2
+        "*#9999#".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
+        "0000".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
+        viewModel.dispatch(ShellAction.PressOk)
+        viewModel.dispatch(ShellAction.PressDigit('2'))
+        assertEquals(ShellScreen.SpeedDialManager(0), viewModel.uiState.value.screen)
+
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals(ShellScreen.SpeedDialContactPicker('2', 0), viewModel.uiState.value.screen)
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals("Дочь Алия", speedDial.getEntry('2')?.name)
+        assertEquals(
+            ShellScreen.SpeedDialManager(selectedSlotIndex = 0, statusNotice = "Слот 2 назначен"),
+            viewModel.uiState.value.screen
+        )
+
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals(null, speedDial.getEntry('2'))
+        assertEquals(
+            ShellScreen.SpeedDialManager(selectedSlotIndex = 0, statusNotice = "Слот 2 очищен"),
+            viewModel.uiState.value.screen
+        )
+
+        // Return to ServiceMenu -> open AddContactForm -> test error when permission denied, then success
+        viewModel.dispatch(ShellAction.PressRightSoft)
+        viewModel.dispatch(ShellAction.PressDigit('3'))
+        assertEquals(ShellScreen.AddContactForm(returnToServiceMenu = true), viewModel.uiState.value.screen)
+
+        viewModel.dispatch(ShellAction.SubmitNewContact("Қайрат", "+77029998877"))
+        val errorScreen = viewModel.uiState.value.screen as ShellScreen.AddContactForm
+        assertTrue(errorScreen.errorMessage?.contains("Не удалось сохранить") == true)
+
+        shouldSucceedSave = true
+        viewModel.dispatch(ShellAction.SubmitNewContact("Қайрат", "+77029998877"))
+        assertEquals(listOf("Қайрат" to "+77029998877", "Қайрат" to "+77029998877"), addedContacts)
+        assertEquals(
+            ShellScreen.ServiceMenu(
+                selectedIndex = ServiceMenuItem.ADD_CONTACT.ordinal,
+                statusNotice = "Контакт сохранён"
+            ),
+            viewModel.uiState.value.screen
+        )
     }
 }

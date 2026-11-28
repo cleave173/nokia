@@ -63,6 +63,10 @@ object ShellStateMachine {
             is ShellAction.TapCallLogEntry -> handleTapCallLogEntry(state, action.index, context)
             is ShellAction.TapSmsItem -> openMessageDetail(state, action.index, context)
             is ShellAction.TapServiceMenuItem -> activateServiceMenuItem(state, action.index)
+            is ShellAction.TapSpeedDialSlot -> handleTapSpeedDialSlot(state, action.slotIndex, context)
+            is ShellAction.PickSpeedDialContact -> handlePickSpeedDialContact(state, action.contactIndex, context)
+            is ShellAction.OpenAddContact -> openAddContactForm(state, action.returnToServiceMenu)
+            is ShellAction.SubmitNewContact -> submitNewContact(state, action.name, action.phone)
             ShellAction.CapturePhoto -> triggerCameraCapture(state)
             ShellAction.TogglePhotoFullscreen -> togglePhotoFullscreen(state)
             is ShellAction.OpenDialerWithNumber -> openDialerWithNumber(state, action.rawNumber)
@@ -123,8 +127,16 @@ object ShellStateMachine {
             }
 
             is ShellScreen.ServiceMenu -> {
-                if (symbol in '1'..'8') {
-                    activateServiceMenuItem(state, symbol - '1')
+                when (symbol) {
+                    in '1'..'9' -> activateServiceMenuItem(state, symbol - '1')
+                    '0' -> activateServiceMenuItem(state, 9)
+                    else -> ShellReduceResult(state)
+                }
+            }
+
+            is ShellScreen.SpeedDialManager -> {
+                if (SpeedDialStore.isValidDigit(symbol)) {
+                    ShellReduceResult(state.copy(screen = screen.copy(selectedSlotIndex = symbol - '2', statusNotice = null)))
                 } else {
                     ShellReduceResult(state)
                 }
@@ -203,7 +215,13 @@ object ShellStateMachine {
             ShellScreen.Home -> ShellReduceResult(state.copy(screen = ShellScreen.Menu(selectedIndex = 0)))
             is ShellScreen.Menu -> openMenuItem(state, screen.selectedIndex)
             is ShellScreen.Dialer -> initiateCallFromDialer(state, screen)
-            is ShellScreen.ContactsList -> callContactAt(state, screen.selectedIndex, context)
+            is ShellScreen.ContactsList -> {
+                if (context.contactsCount <= 0) {
+                    openAddContactForm(state, returnToServiceMenu = false)
+                } else {
+                    callContactAt(state, screen.selectedIndex, context)
+                }
+            }
             is ShellScreen.ContactDetail -> callContactById(state, screen.contactId, context)
             is ShellScreen.CallLogList -> callLogEntryAt(state, screen.selectedIndex, context)
             is ShellScreen.MessagesList -> openMessageDetail(state, screen.selectedIndex, context)
@@ -214,8 +232,11 @@ object ShellStateMachine {
             is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
             is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
             is ShellScreen.ServiceMenu -> activateServiceMenuItem(state, screen.selectedIndex)
+            is ShellScreen.SpeedDialManager -> activateSpeedDialSlot(state, screen.selectedSlotIndex, context)
+            is ShellScreen.SpeedDialContactPicker -> assignSpeedDialFromPicker(state, screen.digit, screen.selectedContactIndex, context)
             is ShellScreen.AdminPinChange -> submitNewAdminPin(state, screen)
             is ShellScreen.CallError -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+            is ShellScreen.AddContactForm,
             is ShellScreen.UssdResult,
             is ShellScreen.AdminStatusView -> ShellReduceResult(state)
         }
@@ -287,6 +308,16 @@ object ShellStateMachine {
                 state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.STATUS.ordinal))
             )
 
+            is ShellScreen.SpeedDialManager -> ShellReduceResult(
+                state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.SPEED_DIAL.ordinal))
+            )
+
+            is ShellScreen.SpeedDialContactPicker -> ShellReduceResult(
+                state.copy(screen = ShellScreen.SpeedDialManager(selectedSlotIndex = (screen.digit - '2').coerceIn(0, 7)))
+            )
+
+            is ShellScreen.AddContactForm -> closeAddContactForm(state, screen)
+
             is ShellScreen.AdminPinChange -> {
                 if (screen.newPin.isEmpty()) {
                     ShellReduceResult(
@@ -349,8 +380,11 @@ object ShellStateMachine {
             is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
             is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
             is ShellScreen.ServiceMenu -> activateServiceMenuItem(state, screen.selectedIndex)
+            is ShellScreen.SpeedDialManager -> activateSpeedDialSlot(state, screen.selectedSlotIndex, context)
+            is ShellScreen.SpeedDialContactPicker -> assignSpeedDialFromPicker(state, screen.digit, screen.selectedContactIndex, context)
             is ShellScreen.AdminPinChange -> submitNewAdminPin(state, screen)
             is ShellScreen.CallError -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+            is ShellScreen.AddContactForm,
             is ShellScreen.UssdResult,
             is ShellScreen.AdminStatusView -> ShellReduceResult(state)
         }
@@ -374,6 +408,16 @@ object ShellStateMachine {
                 val count = ServiceMenuItem.entries.size
                 val next = (screen.selectedIndex - 1 + count) % count
                 ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next, statusNotice = null)))
+            }
+            is ShellScreen.SpeedDialManager -> {
+                val count = SpeedDialStore.ALLOWED_DIGITS.size
+                val next = (screen.selectedSlotIndex - 1 + count) % count
+                ShellReduceResult(state.copy(screen = screen.copy(selectedSlotIndex = next, statusNotice = null)))
+            }
+            is ShellScreen.SpeedDialContactPicker -> {
+                stepList(context.contactsCount, screen.selectedContactIndex, -1)?.let { next ->
+                    ShellReduceResult(state.copy(screen = screen.copy(selectedContactIndex = next)))
+                } ?: ShellReduceResult(state)
             }
             is ShellScreen.ContactsList -> {
                 stepList(context.contactsCount, screen.selectedIndex, -1)?.let { next ->
@@ -448,6 +492,16 @@ object ShellStateMachine {
                 val count = ServiceMenuItem.entries.size
                 val next = (screen.selectedIndex + 1) % count
                 ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next, statusNotice = null)))
+            }
+            is ShellScreen.SpeedDialManager -> {
+                val count = SpeedDialStore.ALLOWED_DIGITS.size
+                val next = (screen.selectedSlotIndex + 1) % count
+                ShellReduceResult(state.copy(screen = screen.copy(selectedSlotIndex = next, statusNotice = null)))
+            }
+            is ShellScreen.SpeedDialContactPicker -> {
+                stepList(context.contactsCount, screen.selectedContactIndex, +1)?.let { next ->
+                    ShellReduceResult(state.copy(screen = screen.copy(selectedContactIndex = next)))
+                } ?: ShellReduceResult(state)
             }
             is ShellScreen.ContactsList -> {
                 stepList(context.contactsCount, screen.selectedIndex, +1)?.let { next ->
@@ -532,6 +586,12 @@ object ShellStateMachine {
                 )
             )
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmHour(-1))
+            is ShellScreen.SpeedDialManager -> ShellReduceResult(
+                state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.SPEED_DIAL.ordinal))
+            )
+            is ShellScreen.SpeedDialContactPicker -> ShellReduceResult(
+                state.copy(screen = ShellScreen.SpeedDialManager(selectedSlotIndex = (screen.digit - '2').coerceIn(0, 7)))
+            )
             is ShellScreen.PhotosGallery -> {
                 stepList(context.photosCount, screen.selectedIndex, -1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
@@ -655,6 +715,16 @@ object ShellStateMachine {
             is ShellScreen.AdminStatusView -> ShellReduceResult(
                 state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.STATUS.ordinal))
             )
+
+            is ShellScreen.SpeedDialManager -> ShellReduceResult(
+                state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.SPEED_DIAL.ordinal))
+            )
+
+            is ShellScreen.SpeedDialContactPicker -> ShellReduceResult(
+                state.copy(screen = ShellScreen.SpeedDialManager(selectedSlotIndex = (screen.digit - '2').coerceIn(0, 7)))
+            )
+
+            is ShellScreen.AddContactForm -> closeAddContactForm(state, screen)
             is ShellScreen.AdminPinChange -> ShellReduceResult(
                 state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.CHANGE_PIN.ordinal))
             )
@@ -720,6 +790,13 @@ object ShellStateMachine {
                 state = state.copy(screen = ShellScreen.AdminStatusView()),
                 effect = ShellEffect.RefreshAdminStatus
             )
+            ServiceMenuItem.SPEED_DIAL -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.SpeedDialManager()),
+                effect = ShellEffect.RefreshData
+            )
+            ServiceMenuItem.ADD_CONTACT -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.AddContactForm(returnToServiceMenu = true))
+            )
             ServiceMenuItem.SET_DIALER -> ShellReduceResult(
                 state = state.copy(screen = updatedMenu),
                 effect = ShellEffect.RequestDialerRole
@@ -749,12 +826,152 @@ object ShellStateMachine {
         }
     }
 
+    private fun handleTapSpeedDialSlot(
+        state: ShellNavState,
+        slotIndex: Int,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        val screen = state.screen as? ShellScreen.SpeedDialManager ?: return ShellReduceResult(state)
+        val safeIdx = slotIndex.coerceIn(0, SpeedDialStore.ALLOWED_DIGITS.lastIndex)
+        return if (screen.selectedSlotIndex == safeIdx) {
+            activateSpeedDialSlot(state, safeIdx, context)
+        } else {
+            ShellReduceResult(state.copy(screen = screen.copy(selectedSlotIndex = safeIdx, statusNotice = null)))
+        }
+    }
+
+    private fun activateSpeedDialSlot(
+        state: ShellNavState,
+        slotIndex: Int,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        if (state.screen !is ShellScreen.SpeedDialManager) return ShellReduceResult(state)
+        val safeIdx = slotIndex.coerceIn(0, SpeedDialStore.ALLOWED_DIGITS.lastIndex)
+        val digit = SpeedDialStore.ALLOWED_DIGITS[safeIdx]
+        val hasExisting = !context.speedDialPhoneForDigit(digit).isNullOrBlank()
+        return if (hasExisting) {
+            ShellReduceResult(
+                state = state.copy(
+                    screen = ShellScreen.SpeedDialManager(
+                        selectedSlotIndex = safeIdx,
+                        statusNotice = "Слот $digit очищен"
+                    )
+                ),
+                effect = ShellEffect.ClearSpeedDialSlot(digit)
+            )
+        } else if (context.contactsCount > 0) {
+            ShellReduceResult(
+                state = state.copy(screen = ShellScreen.SpeedDialContactPicker(digit = digit, selectedContactIndex = 0)),
+                effect = ShellEffect.RefreshData
+            )
+        } else {
+            ShellReduceResult(
+                state.copy(
+                    screen = ShellScreen.SpeedDialManager(
+                        selectedSlotIndex = safeIdx,
+                        statusNotice = "Нет контактов"
+                    )
+                )
+            )
+        }
+    }
+
+    private fun handlePickSpeedDialContact(
+        state: ShellNavState,
+        contactIndex: Int,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        val screen = state.screen as? ShellScreen.SpeedDialContactPicker ?: return ShellReduceResult(state)
+        if (context.contactsCount <= 0) return ShellReduceResult(state)
+        val safeIdx = contactIndex.coerceIn(0, context.contactsCount - 1)
+        return if (screen.selectedContactIndex == safeIdx) {
+            assignSpeedDialFromPicker(state, screen.digit, safeIdx, context)
+        } else {
+            ShellReduceResult(state.copy(screen = screen.copy(selectedContactIndex = safeIdx)))
+        }
+    }
+
+    private fun assignSpeedDialFromPicker(
+        state: ShellNavState,
+        digit: Char,
+        contactIndex: Int,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        if (context.contactsCount <= 0) return ShellReduceResult(state)
+        val safeIdx = contactIndex.coerceIn(0, context.contactsCount - 1)
+        val contactId = context.contactIdAt(safeIdx) ?: return ShellReduceResult(state)
+        return ShellReduceResult(
+            state = state.copy(
+                screen = ShellScreen.SpeedDialManager(
+                    selectedSlotIndex = (digit - '2').coerceIn(0, 7),
+                    statusNotice = "Слот $digit назначен"
+                )
+            ),
+            effect = ShellEffect.AssignSpeedDialSlot(digit, contactId)
+        )
+    }
+
+    private fun openAddContactForm(state: ShellNavState, returnToServiceMenu: Boolean): ShellReduceResult {
+        val returnContactsToMenu = (state.screen as? ShellScreen.ContactsList)?.returnToMenu ?: false
+        return ShellReduceResult(
+            state.copy(
+                screen = ShellScreen.AddContactForm(
+                    returnToServiceMenu = returnToServiceMenu,
+                    returnContactsToMenu = returnContactsToMenu
+                )
+            )
+        )
+    }
+
+    private fun submitNewContact(state: ShellNavState, name: String, phone: String): ShellReduceResult {
+        val screen = state.screen as? ShellScreen.AddContactForm ?: return ShellReduceResult(state)
+        if (screen.isSaving) return ShellReduceResult(state)
+        val cleanName = name.trim()
+        val cleanPhone = phone.trim()
+        if (cleanName.isEmpty()) {
+            return ShellReduceResult(state.copy(screen = screen.copy(errorMessage = "Введите имя")))
+        }
+        if (KazakhstanPhoneUtils.extractDigits(cleanPhone).isEmpty()) {
+            return ShellReduceResult(state.copy(screen = screen.copy(errorMessage = "Введите номер")))
+        }
+        return ShellReduceResult(
+            state = state.copy(screen = screen.copy(isSaving = true, errorMessage = null)),
+            effect = ShellEffect.SaveNewContact(
+                name = cleanName,
+                phone = cleanPhone,
+                returnToServiceMenu = screen.returnToServiceMenu,
+                returnContactsToMenu = screen.returnContactsToMenu
+            )
+        )
+    }
+
+    private fun closeAddContactForm(state: ShellNavState, screen: ShellScreen.AddContactForm): ShellReduceResult {
+        return if (screen.returnToServiceMenu) {
+            ShellReduceResult(state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.ADD_CONTACT.ordinal)))
+        } else {
+            ShellReduceResult(
+                state.copy(
+                    screen = ShellScreen.ContactsList(
+                        selectedIndex = 0,
+                        returnToMenu = screen.returnContactsToMenu
+                    )
+                )
+            )
+        }
+    }
+
     private fun closeAdminIfOpen(state: ShellNavState): ShellReduceResult {
-        return when (state.screen) {
+        return when (val screen = state.screen) {
             is ShellScreen.AdminPinPrompt,
             is ShellScreen.ServiceMenu,
             is ShellScreen.AdminStatusView,
+            is ShellScreen.SpeedDialManager,
+            is ShellScreen.SpeedDialContactPicker,
             is ShellScreen.AdminPinChange -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+            is ShellScreen.AddContactForm -> {
+                if (screen.returnToServiceMenu) ShellReduceResult(state.copy(screen = ShellScreen.Home))
+                else ShellReduceResult(state)
+            }
             else -> ShellReduceResult(state)
         }
     }

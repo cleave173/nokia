@@ -23,6 +23,10 @@ sealed interface ShellAction {
     data class TapCallLogEntry(val index: Int) : ShellAction
     data class TapSmsItem(val index: Int) : ShellAction
     data class TapServiceMenuItem(val index: Int) : ShellAction
+    data class TapSpeedDialSlot(val slotIndex: Int) : ShellAction
+    data class PickSpeedDialContact(val contactIndex: Int) : ShellAction
+    data class OpenAddContact(val returnToServiceMenu: Boolean) : ShellAction
+    data class SubmitNewContact(val name: String, val phone: String) : ShellAction
     data object CapturePhoto : ShellAction
     data object TogglePhotoFullscreen : ShellAction
     data class OpenDialerWithNumber(val rawNumber: String) : ShellAction

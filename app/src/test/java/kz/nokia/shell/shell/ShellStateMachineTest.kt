@@ -300,9 +300,9 @@ class ShellStateMachineTest {
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), rightPin.state.screen)
         assertEquals(ShellEffect.RefreshAdminStatus, rightPin.effect)
 
-        // Circular navigation across all 8 ServiceMenu items
+        // Circular navigation across all 10 ServiceMenu items
         val upWrapped = ShellStateMachine.reduce(rightPin.state, ShellAction.PressUp, testContext)
-        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 7), upWrapped.state.screen)
+        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 9), upWrapped.state.screen)
         val downWrapped = ShellStateMachine.reduce(upWrapped.state, ShellAction.PressDown, testContext)
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), downWrapped.state.screen)
 
@@ -323,30 +323,84 @@ class ShellStateMachineTest {
         val backFromStatus = ShellStateMachine.reduce(statusScrolledUp.state, ShellAction.PressRightSoft, testContext)
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), backFromStatus.state.screen)
 
-        // Digit shortcuts 2..6 emit expected host effects
+        // Item 2 -> SpeedDialManager -> occupied slot 2 clears; empty slot 3 opens ContactPicker & assigns
+        val speedManager = ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('2'), testContext)
+        assertEquals(ShellScreen.SpeedDialManager(selectedSlotIndex = 0), speedManager.state.screen)
+        val clearedSlot2 = ShellStateMachine.reduce(speedManager.state, ShellAction.PressOk, testContext)
+        assertEquals(ShellEffect.ClearSpeedDialSlot('2'), clearedSlot2.effect)
+        assertEquals(
+            ShellScreen.SpeedDialManager(selectedSlotIndex = 0, statusNotice = "Слот 2 очищен"),
+            clearedSlot2.state.screen
+        )
+        val slot3Selected = ShellStateMachine.reduce(clearedSlot2.state, ShellAction.PressDown, testContext)
+        val pickerOpened = ShellStateMachine.reduce(slot3Selected.state, ShellAction.PressOk, testContext)
+        assertEquals(
+            ShellScreen.SpeedDialContactPicker(digit = '3', selectedContactIndex = 0),
+            pickerOpened.state.screen
+        )
+        val assignedSlot3 = ShellStateMachine.reduce(pickerOpened.state, ShellAction.PressOk, testContext)
+        assertEquals(ShellEffect.AssignSpeedDialSlot('3', 1L), assignedSlot3.effect)
+        assertEquals(
+            ShellScreen.SpeedDialManager(selectedSlotIndex = 1, statusNotice = "Слот 3 назначен"),
+            assignedSlot3.state.screen
+        )
+        val backFromSpeedManager = ShellStateMachine.reduce(assignedSlot3.state, ShellAction.PressRightSoft, testContext)
+        assertEquals(
+            ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.SPEED_DIAL.ordinal),
+            backFromSpeedManager.state.screen
+        )
+
+        // Item 3 -> AddContactForm -> validates empty input -> produces SaveNewContact -> Back to ServiceMenu
+        val addContactScreen = ShellStateMachine.reduce(backFromSpeedManager.state, ShellAction.PressDigit('3'), testContext)
+        assertEquals(ShellScreen.AddContactForm(returnToServiceMenu = true), addContactScreen.state.screen)
+        val emptyNameErr = ShellStateMachine.reduce(
+            addContactScreen.state,
+            ShellAction.SubmitNewContact("  ", "+7701"),
+            testContext
+        )
+        assertEquals(
+            ShellScreen.AddContactForm(returnToServiceMenu = true, errorMessage = "Введите имя"),
+            emptyNameErr.state.screen
+        )
+        val submitValid = ShellStateMachine.reduce(
+            emptyNameErr.state,
+            ShellAction.SubmitNewContact("Алия", "+77012345678"),
+            testContext
+        )
+        assertEquals(
+            ShellEffect.SaveNewContact("Алия", "+77012345678", returnToServiceMenu = true, returnContactsToMenu = false),
+            submitValid.effect
+        )
+        val backFromAddContact = ShellStateMachine.reduce(addContactScreen.state, ShellAction.PressRightSoft, testContext)
+        assertEquals(
+            ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.ADD_CONTACT.ordinal),
+            backFromAddContact.state.screen
+        )
+
+        // Digit shortcuts 4..8 emit expected host effects
         assertEquals(
             ShellEffect.RequestDialerRole,
-            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('2'), testContext).effect
+            ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('4'), testContext).effect
         )
         assertEquals(
             ShellEffect.RequestHomeRole,
-            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('3'), testContext).effect
+            ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('5'), testContext).effect
         )
         assertEquals(
             ShellEffect.RequestRuntimePermissions,
-            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('4'), testContext).effect
+            ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('6'), testContext).effect
         )
         assertEquals(
             ShellEffect.ToggleKioskMode,
-            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('5'), testContext).effect
+            ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('7'), testContext).effect
         )
         assertEquals(
             ShellEffect.OpenAndroidSettings,
-            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('6'), testContext).effect
+            ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('8'), testContext).effect
         )
 
-        // Item 7 -> AdminPinChange -> short PIN error -> valid 4-digit PIN saves and sets notice
-        val changePinScreen = ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('7'), testContext)
+        // Item 9 -> AdminPinChange -> short PIN error -> valid 4-digit PIN saves and sets notice
+        val changePinScreen = ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('9'), testContext)
         assertEquals(ShellScreen.AdminPinChange(), changePinScreen.state.screen)
         val shortPinError = dispatchAll(
             ShellAction.PressDigit('1'),
@@ -373,8 +427,8 @@ class ShellStateMachineTest {
         )
         assertEquals(ShellEffect.SaveAdminPin("1234"), savedPin.effect)
 
-        // Item 8 (or Red) exits cleanly back to Home
-        val exitHome = ShellStateMachine.reduce(savedPin.state, ShellAction.PressDigit('8'), testContext)
+        // Item 10 ('0' key) exits cleanly back to Home
+        val exitHome = ShellStateMachine.reduce(savedPin.state, ShellAction.PressDigit('0'), testContext)
         assertEquals(ShellScreen.Home, exitHome.state.screen)
     }
 
@@ -420,11 +474,23 @@ class ShellStateMachineTest {
             ShellScreen.AdminPinPrompt("12"),
             ShellScreen.ServiceMenu(2),
             ShellScreen.AdminStatusView(1),
+            ShellScreen.SpeedDialManager(2),
+            ShellScreen.SpeedDialContactPicker('3'),
+            ShellScreen.AddContactForm(returnToServiceMenu = true),
             ShellScreen.AdminPinChange("99")
         ).forEach { adminScreen ->
             val locked = ShellStateMachine.reduce(ShellNavState(adminScreen), ShellAction.CloseAdminIfOpen, testContext)
             assertEquals(ShellScreen.Home, locked.state.screen)
         }
+
+        // Empty contacts list allows opening AddContactForm via LeftSoft or OpenAddContact
+        val emptyCtx = ShellReduceContext(contactsCount = 0)
+        val emptyContacts = ShellStateMachine.reduce(ShellNavState(), ShellAction.PressRightSoft, emptyCtx).state
+        val openFromEmpty = ShellStateMachine.reduce(emptyContacts, ShellAction.PressLeftSoft, emptyCtx).state
+        assertEquals(
+            ShellScreen.AddContactForm(returnToServiceMenu = false, returnContactsToMenu = false),
+            openFromEmpty.screen
+        )
 
         listOf(
             ShellScreen.Home,

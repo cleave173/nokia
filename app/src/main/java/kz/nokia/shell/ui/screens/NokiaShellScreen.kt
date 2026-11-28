@@ -40,6 +40,19 @@ fun NokiaShellScreen(
         )
         return
     }
+    if (activeScreen is ShellScreen.AddContactForm) {
+        AddContactOverlay(
+            screen = activeScreen,
+            onSaveClick = { name, phone ->
+                dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.SubmitNewContact(name, phone))
+            },
+            onCancelClick = {
+                dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft)
+            },
+            modifier = modifier
+        )
+        return
+    }
 
     NokiaHardwareFrame(
         network = state.network,
@@ -98,6 +111,9 @@ fun NokiaShellScreen(
                 onCallSelectedClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
                 onOpenDetail = { idx ->
                     dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.OpenContactDetail(idx))
+                },
+                onAddContactClick = {
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.OpenAddContact(returnToServiceMenu = false))
                 },
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
                 modifier = Modifier.weight(1f)
@@ -224,6 +240,33 @@ fun NokiaShellScreen(
                 onCancelLongClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.LongPressRightSoft) },
                 modifier = Modifier.weight(1f)
             )
+
+            is ShellScreen.SpeedDialManager -> SpeedDialManagerLcdContent(
+                screen = screen,
+                speedDialAssignments = state.speedDialAssignments,
+                onSlotTap = { idx ->
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.TapSpeedDialSlot(idx))
+                },
+                onActionClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
+                onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
+            is ShellScreen.SpeedDialContactPicker -> SpeedDialContactPickerLcdContent(
+                digit = screen.digit,
+                contactsState = state.contactsState,
+                selectedContactIndex = screen.selectedContactIndex,
+                onPickContact = { idx ->
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PickSpeedDialContact(idx))
+                },
+                onConfirmClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
+                onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
+            is ShellScreen.AddContactForm -> {
+                // Handled above as full-screen AddContactOverlay.
+            }
         }
     }
 }

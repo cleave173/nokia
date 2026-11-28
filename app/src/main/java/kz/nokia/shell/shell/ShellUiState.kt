@@ -36,13 +36,15 @@ enum class ServiceMenuItem(
     val title: String
 ) {
     STATUS(1, "Статус ролей и прав"),
-    SET_DIALER(2, "Назначить звонилкой"),
-    SET_HOME(3, "Назначить главным экраном"),
-    REQUEST_PERMISSIONS(4, "Запросить разрешения"),
-    TOGGLE_KIOSK(5, "Киоск: Вкл/Пауза"),
-    ANDROID_SETTINGS(6, "Настройки Android"),
-    CHANGE_PIN(7, "Сменить PIN"),
-    EXIT(8, "Выход на главный экран")
+    SPEED_DIAL(2, "Быстрый набор (2–9)"),
+    ADD_CONTACT(3, "Добавить контакт"),
+    SET_DIALER(4, "Назначить звонилкой"),
+    SET_HOME(5, "Назначить главным экраном"),
+    REQUEST_PERMISSIONS(6, "Запросить разрешения"),
+    TOGGLE_KIOSK(7, "Киоск: Вкл/Пауза"),
+    ANDROID_SETTINGS(8, "Настройки Android"),
+    CHANGE_PIN(9, "Сменить PIN"),
+    EXIT(10, "Выход на главный экран")
 }
 
 sealed interface ShellScreen {
@@ -150,6 +152,23 @@ sealed interface ShellScreen {
         val newPin: String = "",
         val errorMessage: String? = null
     ) : ShellScreen
+
+    data class SpeedDialManager(
+        val selectedSlotIndex: Int = 0,
+        val statusNotice: String? = null
+    ) : ShellScreen
+
+    data class SpeedDialContactPicker(
+        val digit: Char,
+        val selectedContactIndex: Int = 0
+    ) : ShellScreen
+
+    data class AddContactForm(
+        val returnToServiceMenu: Boolean,
+        val returnContactsToMenu: Boolean = false,
+        val isSaving: Boolean = false,
+        val errorMessage: String? = null
+    ) : ShellScreen
 }
 
 sealed interface ShellEffect {
@@ -158,6 +177,14 @@ sealed interface ShellEffect {
     data class SetSystemSilent(val silent: Boolean) : ShellEffect
     data class ToggleOrAssignSpeedDial(val digit: Char, val contactId: Long) : ShellEffect
     data class ToggleNextSpeedDial(val contactId: Long) : ShellEffect
+    data class AssignSpeedDialSlot(val digit: Char, val contactId: Long) : ShellEffect
+    data class ClearSpeedDialSlot(val digit: Char) : ShellEffect
+    data class SaveNewContact(
+        val name: String,
+        val phone: String,
+        val returnToServiceMenu: Boolean,
+        val returnContactsToMenu: Boolean
+    ) : ShellEffect
     data object ToggleFlashlight : ShellEffect
     data object TurnOffFlashlightForCamera : ShellEffect
     data object ToggleAlarmEnabled : ShellEffect

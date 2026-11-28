@@ -51,6 +51,10 @@ fun interface DataRefresher {
     fun refresh()
 }
 
+fun interface ContactAdder {
+    suspend fun addContact(name: String, phone: String): Boolean
+}
+
 private data class DataSnapshot(
     val contacts: ContactsLoadState,
     val callLog: CallLogLoadState,
@@ -92,6 +96,7 @@ class ShellViewModel(
     private val ussdExecutor: UssdExecutor = UssdExecutor { _, _ -> },
     private val dataRefresher: DataRefresher = DataRefresher {},
     private val photosRefresher: DataRefresher = DataRefresher {},
+    private val contactAdder: ContactAdder = ContactAdder { _, _ -> false },
     private val feedback: ShellFeedback = ShellFeedback.NoOp
 ) : ViewModel() {
 
@@ -364,6 +369,61 @@ class ShellViewModel(
                 }
             }
 
+            is ShellEffect.AssignSpeedDialSlot -> {
+                val contact = (contactsFlow.value as? ContactsLoadState.Loaded)
+                    ?.contacts?.firstOrNull { it.id == effect.contactId } ?: return
+                val existingDigit = speedDialStore.findDigitForPhone(contact.phone)
+                if (existingDigit != null && existingDigit != effect.digit) {
+                    speedDialStore.clear(existingDigit)
+                }
+                speedDialStore.assign(effect.digit, contact.name, contact.phone)
+            }
+
+            is ShellEffect.ClearSpeedDialSlot -> {
+                speedDialStore.clear(effect.digit)
+            }
+
+            is ShellEffect.SaveNewContact -> {
+                viewModelScope.launch {
+                    val saved = contactAdder.addContact(effect.name, effect.phone)
+                    if (saved) {
+                        dataRefresher.refresh()
+                        navState.update { current ->
+                            if (current.screen is ShellScreen.AddContactForm) {
+                                val nextScreen = if (effect.returnToServiceMenu) {
+                                    ShellScreen.ServiceMenu(
+                                        selectedIndex = ServiceMenuItem.ADD_CONTACT.ordinal,
+                                        statusNotice = "Контакт сохранён"
+                                    )
+                                } else {
+                                    ShellScreen.ContactsList(
+                                        selectedIndex = 0,
+                                        returnToMenu = effect.returnContactsToMenu
+                                    )
+                                }
+                                current.copy(screen = nextScreen)
+                            } else {
+                                current
+                            }
+                        }
+                    } else {
+                        navState.update { current ->
+                            val screen = current.screen
+                            if (screen is ShellScreen.AddContactForm) {
+                                current.copy(
+                                    screen = screen.copy(
+                                        isSaving = false,
+                                        errorMessage = "Не удалось сохранить. Проверьте права Контактов"
+                                    )
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                    }
+                }
+            }
+
             ShellEffect.ToggleFlashlight -> {
                 flashlightController.toggle()
             }
@@ -479,6 +539,10 @@ class ShellViewModel(
                 if (loadedPhotos.isEmpty()) screen.copy(selectedIndex = 0, isFullscreen = false)
                 else screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedPhotos.lastIndex))
             }
+            is ShellScreen.SpeedDialContactPicker -> {
+                if (loadedContacts.isEmpty()) screen.copy(selectedContactIndex = 0)
+                else screen.copy(selectedContactIndex = screen.selectedContactIndex.coerceIn(0, loadedContacts.lastIndex))
+            }
             else -> screen
         }
     }
@@ -502,6 +566,7 @@ class ShellViewModel(
         private val ussdExecutor: UssdExecutor,
         private val dataRefresher: DataRefresher,
         private val photosRefresher: DataRefresher,
+        private val contactAdder: ContactAdder,
         private val feedback: ShellFeedback
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -525,6 +590,7 @@ class ShellViewModel(
                 ussdExecutor = ussdExecutor,
                 dataRefresher = dataRefresher,
                 photosRefresher = photosRefresher,
+                contactAdder = contactAdder,
                 feedback = feedback
             ) as T
         }

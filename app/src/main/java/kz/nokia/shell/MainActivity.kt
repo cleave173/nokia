@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                 app.photosRepository.refreshAsync()
             },
             photosRefresher = { app.photosRepository.refreshAsync() },
+            contactAdder = { name, phone -> app.contactsRepository.addContact(name, phone) },
             feedback = app.shellFeedback
         )
         viewModel = ViewModelProvider(this, factory)[ShellViewModel::class.java]
