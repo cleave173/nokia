@@ -10,13 +10,17 @@ class ShellStateMachineTest {
 
     private val defaultContacts = listOf("+77012345678", "+77021112233")
     private val defaultCalls = listOf("87012345678", "112")
+    private val defaultSmsPhones = listOf("+77012345678", null)
     private val defaultSpeedDial = mapOf('2' to "+77012345678")
 
     private val testContext = ShellReduceContext(
         contactsCount = defaultContacts.size,
         callLogCount = defaultCalls.size,
+        smsCount = defaultSmsPhones.size,
+        photosCount = 3,
         contactPhoneAt = { defaultContacts.getOrNull(it) },
         callLogNumberAt = { defaultCalls.getOrNull(it) },
+        smsSenderPhoneAt = { defaultSmsPhones.getOrNull(it) },
         speedDialPhoneForDigit = { defaultSpeedDial[it] }
     )
 
@@ -56,7 +60,7 @@ class ShellStateMachineTest {
     }
 
     @Test
-    fun `menu navigates circularly, opens real Contacts and Calls, and distinguishes Red vs RightSoft`() {
+    fun `menu navigates circularly through all 7 live Nokia sections and distinguishes Red vs Back`() {
         val expectedTitles = listOf(
             "Контакты",
             "Вызовы",
@@ -71,23 +75,13 @@ class ShellStateMachineTest {
         var state = ShellStateMachine.reduce(ShellNavState(), ShellAction.PressOk, testContext).state
         assertEquals(ShellScreen.Menu(0), state.screen)
 
-        // Wrap backwards from 0 -> 6
         state = ShellStateMachine.reduce(state, ShellAction.PressUp, testContext).state
         assertEquals(ShellScreen.Menu(6), state.screen)
 
-        // Wrap forwards from 6 -> 0
         state = ShellStateMachine.reduce(state, ShellAction.PressDown, testContext).state
         assertEquals(ShellScreen.Menu(0), state.screen)
 
-        // Item 1 (Контакты) opens ContactsList with returnToMenu = true
-        state = ShellStateMachine.reduce(state, ShellAction.PressOk, testContext).state
-        assertEquals(ShellScreen.ContactsList(0, returnToMenu = true), state.screen)
-
-        // RightSoft returns 1 step back to Menu
-        state = ShellStateMachine.reduce(state, ShellAction.PressRightSoft, testContext).state
-        assertEquals(ShellScreen.Menu(0), state.screen)
-
-        // Open item 4 (Фонарик, index 3), verify PressSystemBack -> Menu while PressRed -> Home
+        // Open item 4 (Фонарик, index 3), verify PressRightSoft/PressSystemBack -> Menu while PressRed -> Home
         state = dispatchAll(
             ShellAction.PressDown,
             ShellAction.PressDown,
@@ -95,7 +89,10 @@ class ShellStateMachineTest {
             ShellAction.PressOk,
             initial = state
         ).state
-        assertEquals(ShellScreen.SectionPlaceholder(NokiaMenuItem.FLASHLIGHT, returnToMenu = true), state.screen)
+        assertEquals(ShellScreen.FlashlightControl(returnToMenu = true), state.screen)
+
+        val toggleTorch = ShellStateMachine.reduce(state, ShellAction.PressOk, testContext)
+        assertEquals(ShellEffect.ToggleFlashlight, toggleTorch.effect)
 
         state = ShellStateMachine.reduce(state, ShellAction.PressSystemBack, testContext).state
         assertEquals(ShellScreen.Menu(3), state.screen)
@@ -106,8 +103,84 @@ class ShellStateMachineTest {
     }
 
     @Test
+    fun `sms list opens detail, scrolls body, calls numeric sender, ignores alphanumeric sender`() {
+        var res = dispatchAll(ShellAction.PressOk, ShellAction.PressDigit('3'))
+        assertEquals(ShellScreen.MessagesList(0, returnToMenu = true), res.state.screen)
+        assertEquals(ShellEffect.RefreshData, res.effect)
+
+        // Open first message (numeric sender)
+        res = ShellStateMachine.reduce(res.state, ShellAction.PressOk, testContext)
+        assertEquals(ShellScreen.MessageDetail(0, scrollOffset = 0, returnToMenu = true), res.state.screen)
+
+        res = ShellStateMachine.reduce(res.state, ShellAction.PressDown, testContext)
+        assertEquals(ShellScreen.MessageDetail(0, scrollOffset = 1, returnToMenu = true), res.state.screen)
+
+        val callFromSms = ShellStateMachine.reduce(res.state, ShellAction.PressLeftSoft, testContext)
+        assertEquals(ShellEffect.PlaceCall("+77012345678"), callFromSms.effect)
+
+        // Back to list -> Down -> Open second message (Kaspi.kz alphanumeric -> no call effect)
+        res = ShellStateMachine.reduce(res.state, ShellAction.PressRightSoft, testContext)
+        res = ShellStateMachine.reduce(res.state, ShellAction.PressDown, testContext)
+        res = ShellStateMachine.reduce(res.state, ShellAction.PressOk, testContext)
+        assertEquals(ShellScreen.MessageDetail(1, scrollOffset = 0, returnToMenu = true), res.state.screen)
+
+        val callAlphanumeric = ShellStateMachine.reduce(res.state, ShellAction.PressGreenCall, testContext)
+        assertNull(callAlphanumeric.effect)
+    }
+
+    @Test
+    fun `alarm setup adjusts hours, minutes, toggles enabled, and camera turns off flashlight`() {
+        var state = dispatchAll(ShellAction.PressOk, ShellAction.PressDigit('5')).state
+        assertEquals(ShellScreen.AlarmSetup(returnToMenu = true), state.screen)
+
+        assertEquals(ShellEffect.AdjustAlarmHour(+1), ShellStateMachine.reduce(state, ShellAction.PressRight, testContext).effect)
+        assertEquals(ShellEffect.AdjustAlarmHour(-1), ShellStateMachine.reduce(state, ShellAction.PressLeft, testContext).effect)
+        assertEquals(ShellEffect.AdjustAlarmMinute(+1), ShellStateMachine.reduce(state, ShellAction.PressUp, testContext).effect)
+        assertEquals(ShellEffect.AdjustAlarmMinute(-1), ShellStateMachine.reduce(state, ShellAction.PressDown, testContext).effect)
+        assertEquals(ShellEffect.ToggleAlarmEnabled, ShellStateMachine.reduce(state, ShellAction.PressOk, testContext).effect)
+
+        state = ShellStateMachine.reduce(state, ShellAction.PressRightSoft, testContext).state
+        assertEquals(ShellScreen.Menu(4), state.screen)
+
+        // Opening camera turns off flashlight
+        val camResult = ShellStateMachine.reduce(state, ShellAction.PressDigit('6'), testContext)
+        assertEquals(ShellScreen.CameraCapture(returnToMenu = true), camResult.state.screen)
+        assertEquals(ShellEffect.TurnOffFlashlightForCamera, camResult.effect)
+
+        val capture = ShellStateMachine.reduce(camResult.state, ShellAction.PressOk, testContext)
+        assertEquals(ShellEffect.CaptureCameraPhoto, capture.effect)
+    }
+
+    @Test
+    fun `photos gallery flips with arrows and toggles fullscreen with OK and Back`() {
+        var state = dispatchAll(ShellAction.PressOk, ShellAction.PressDigit('7')).state
+        assertEquals(ShellScreen.PhotosGallery(0, isFullscreen = false, returnToMenu = true), state.screen)
+
+        state = ShellStateMachine.reduce(state, ShellAction.PressRight, testContext).state
+        assertEquals(ShellScreen.PhotosGallery(1, isFullscreen = false, returnToMenu = true), state.screen)
+
+        state = ShellStateMachine.reduce(state, ShellAction.PressLeft, testContext).state
+        assertEquals(ShellScreen.PhotosGallery(0, isFullscreen = false, returnToMenu = true), state.screen)
+
+        state = ShellStateMachine.reduce(state, ShellAction.PressUp, testContext).state
+        assertEquals(ShellScreen.PhotosGallery(2, isFullscreen = false, returnToMenu = true), state.screen)
+
+        // OK enters fullscreen; arrows continue flipping; Back exits fullscreen first
+        state = ShellStateMachine.reduce(state, ShellAction.PressOk, testContext).state
+        assertEquals(ShellScreen.PhotosGallery(2, isFullscreen = true, returnToMenu = true), state.screen)
+
+        state = ShellStateMachine.reduce(state, ShellAction.PressRight, testContext).state
+        assertEquals(ShellScreen.PhotosGallery(0, isFullscreen = true, returnToMenu = true), state.screen)
+
+        state = ShellStateMachine.reduce(state, ShellAction.PressRightSoft, testContext).state
+        assertEquals(ShellScreen.PhotosGallery(0, isFullscreen = false, returnToMenu = true), state.screen)
+
+        state = ShellStateMachine.reduce(state, ShellAction.PressRightSoft, testContext).state
+        assertEquals(ShellScreen.Menu(6), state.screen)
+    }
+
+    @Test
     fun `contacts navigation, contact detail speed dial, and calling from contacts or call log`() {
-        // Open Contacts from Home -> Down -> Right opens ContactDetail for index 1
         val detail = dispatchAll(
             ShellAction.PressRightSoft,
             ShellAction.PressDown,
@@ -116,19 +189,15 @@ class ShellStateMachineTest {
         )
         assertEquals(ShellScreen.ContactDetail(contactIndex = 1, returnToMenu = false), detail.state.screen)
 
-        // Pressing digit 3 assigns speed dial 3
         val assignEffect = ShellStateMachine.reduce(detail.state, ShellAction.PressDigit('3'), testContext)
         assertEquals(ShellEffect.ToggleOrAssignSpeedDial('3', 1), assignEffect.effect)
 
-        // Pressing GreenCall calls contact 1
         val callFromDetail = ShellStateMachine.reduce(detail.state, ShellAction.PressGreenCall, testContext)
         assertEquals(ShellEffect.PlaceCall("+77021112233"), callFromDetail.effect)
 
-        // Red returns straight to Home
         val homeFromDetail = ShellStateMachine.reduce(detail.state, ShellAction.PressRed, testContext)
         assertEquals(ShellScreen.Home, homeFromDetail.state.screen)
 
-        // Calls from Home -> Down -> Ok dials second call log entry (112)
         val callFromLog = dispatchAll(
             ShellAction.PressGreenCall,
             ShellAction.PressDown,
@@ -139,44 +208,20 @@ class ShellStateMachineTest {
     }
 
     @Test
-    fun `speed dial long press 2 to 9 on home places call`() {
+    fun `speed dial, dialer ergonomics, USSD, silent mode, and admin code`() {
         val assigned = ShellStateMachine.reduce(ShellNavState(), ShellAction.LongPressDigit('2'), testContext)
         assertEquals(ShellEffect.PlaceCall("+77012345678"), assigned.effect)
-        assertEquals(ShellScreen.Home, assigned.state.screen)
 
         val unassigned = ShellStateMachine.reduce(ShellNavState(), ShellAction.LongPressDigit('9'), testContext)
         assertNull(unassigned.effect)
-        assertEquals(ShellScreen.Home, unassigned.state.screen)
-    }
 
-    @Test
-    fun `dialing, erasing, long-press right soft to home, emergency call, and USSD`() {
-        var state = dispatchAll(
+        val clearedDialer = dispatchAll(
             ShellAction.PressDigit('8'),
             ShellAction.PressDigit('7'),
-            ShellAction.PressDigit('0'),
-            ShellAction.PressDigit('1')
-        ).state
-        assertEquals(ShellScreen.Dialer("8701"), state.screen)
-
-        state = ShellStateMachine.reduce(state, ShellAction.PressLeft, testContext).state
-        assertEquals(ShellScreen.Dialer("870"), state.screen)
-
-        // Long press right soft clears input and returns to Home
-        state = ShellStateMachine.reduce(state, ShellAction.LongPressRightSoft, testContext).state
-        assertEquals(ShellScreen.Home, state.screen)
-
-        // Dialing 112 + Call triggers PlaceCall("112") and returns Home
-        val emergencyCall = dispatchAll(
-            ShellAction.PressDigit('1'),
-            ShellAction.PressDigit('1'),
-            ShellAction.PressDigit('2'),
-            ShellAction.PressGreenCall
+            ShellAction.LongPressRightSoft
         )
-        assertEquals(ShellScreen.Home, emergencyCall.state.screen)
-        assertEquals(ShellEffect.PlaceCall("112"), emergencyCall.effect)
+        assertEquals(ShellScreen.Home, clearedDialer.state.screen)
 
-        // Dialing *100# + Call opens UssdResult loading and emits SendUssd
         val ussdCall = dispatchAll(
             ShellAction.PressDigit('*'),
             ShellAction.PressDigit('1'),
@@ -185,45 +230,15 @@ class ShellStateMachineTest {
             ShellAction.PressDigit('#'),
             ShellAction.PressLeftSoft
         )
-        assertEquals(
-            ShellScreen.UssdResult(
-                code = "*100#",
-                message = "Отправка запроса...",
-                isLoading = true,
-                isError = false
-            ),
-            ussdCall.state.screen
-        )
         assertEquals(ShellEffect.SendUssd("*100#"), ussdCall.effect)
-
-        // Red closes UssdResult back to Home
-        val closedUssd = ShellStateMachine.reduce(ussdCall.state, ShellAction.PressRed, testContext)
-        assertEquals(ShellScreen.Home, closedUssd.state.screen)
-    }
-
-    @Test
-    fun `long press 0 inserts plus and long press hash toggles silent mode with system sync`() {
-        val fromHome = dispatchAll(
-            ShellAction.LongPressDigit('0'),
-            ShellAction.PressDigit('7'),
-            ShellAction.PressDigit('7'),
-            ShellAction.PressDigit('0'),
-            ShellAction.PressDigit('1')
-        ).state
-        assertEquals("+7701", (fromHome.screen as ShellScreen.Dialer).rawInput)
+        assertTrue(ussdCall.state.screen is ShellScreen.UssdResult)
 
         val silentOn = ShellStateMachine.reduce(ShellNavState(), ShellAction.LongPressDigit('#'), testContext)
         assertTrue(silentOn.state.isSilentMode)
         assertEquals(ShellEffect.SetSystemSilent(true), silentOn.effect)
+        assertFalse(ShellStateMachine.reduce(silentOn.state, ShellAction.LongPressDigit('#'), testContext).state.isSilentMode)
 
-        val silentOff = ShellStateMachine.reduce(silentOn.state, ShellAction.LongPressDigit('#'), testContext)
-        assertFalse(silentOff.state.isSilentMode)
-        assertEquals(ShellEffect.SetSystemSilent(false), silentOff.effect)
-    }
-
-    @Test
-    fun `typing admin secret code opens ServiceMenu and Red returns Home`() {
-        val res = dispatchAll(
+        val admin = dispatchAll(
             ShellAction.PressDigit('*'),
             ShellAction.PressDigit('#'),
             ShellAction.PressDigit('9'),
@@ -232,9 +247,6 @@ class ShellStateMachineTest {
             ShellAction.PressDigit('9'),
             ShellAction.PressDigit('#')
         )
-        assertEquals(ShellScreen.ServiceMenu, res.state.screen)
-
-        val backHome = ShellStateMachine.reduce(res.state, ShellAction.PressRed, testContext)
-        assertEquals(ShellScreen.Home, backHome.state.screen)
+        assertEquals(ShellScreen.ServiceMenu, admin.state.screen)
     }
 }

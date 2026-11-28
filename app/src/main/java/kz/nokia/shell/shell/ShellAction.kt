@@ -21,5 +21,8 @@ sealed interface ShellAction {
     data class TapContact(val index: Int) : ShellAction
     data class OpenContactDetail(val index: Int) : ShellAction
     data class TapCallLogEntry(val index: Int) : ShellAction
+    data class TapSmsItem(val index: Int) : ShellAction
+    data object CapturePhoto : ShellAction
+    data object TogglePhotoFullscreen : ShellAction
     data class OpenDialerWithNumber(val rawNumber: String) : ShellAction
 }

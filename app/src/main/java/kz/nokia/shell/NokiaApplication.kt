@@ -6,6 +6,7 @@ import kz.nokia.shell.alarm.AndroidAlarmScheduler
 import kz.nokia.shell.alarm.SharedPreferencesAlarmStore
 import kz.nokia.shell.data.AndroidCallLogRepository
 import kz.nokia.shell.data.AndroidContactsRepository
+import kz.nokia.shell.data.AndroidPhotosRepository
 import kz.nokia.shell.data.AndroidRingerModeController
 import kz.nokia.shell.data.AndroidSmsRepository
 import kz.nokia.shell.data.SharedPreferencesSpeedDialStore
@@ -39,6 +40,8 @@ class NokiaApplication : Application() {
         private set
     lateinit var smsRepository: AndroidSmsRepository
         private set
+    lateinit var photosRepository: AndroidPhotosRepository
+        private set
     lateinit var smsBroadcastReceiver: SmsBroadcastReceiver
         private set
     lateinit var speedDialStore: SharedPreferencesSpeedDialStore
@@ -71,6 +74,7 @@ class NokiaApplication : Application() {
         contactsRepository = AndroidContactsRepository(this)
         callLogRepository = AndroidCallLogRepository(this, contactsRepository)
         smsRepository = AndroidSmsRepository(this, contactsRepository)
+        photosRepository = AndroidPhotosRepository(this)
         smsBroadcastReceiver = SmsBroadcastReceiver(this) {
             smsRepository.refreshAfterIncomingSms()
         }

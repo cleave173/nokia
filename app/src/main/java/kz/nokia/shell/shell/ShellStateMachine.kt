@@ -6,8 +6,11 @@ import kz.nokia.shell.phone.KazakhstanPhoneUtils
 data class ShellReduceContext(
     val contactsCount: Int = 0,
     val callLogCount: Int = 0,
+    val smsCount: Int = 0,
+    val photosCount: Int = 0,
     val contactPhoneAt: (Int) -> String? = { null },
     val callLogNumberAt: (Int) -> String? = { null },
+    val smsSenderPhoneAt: (Int) -> String? = { null },
     val speedDialPhoneForDigit: (Char) -> String? = { null }
 )
 
@@ -17,7 +20,7 @@ data class ShellReduceResult(
 )
 
 /**
- * Чистый конечный автомат навигации оболочки Nokia (Этап 2).
+ * Чистый конечный автомат навигации оболочки Nokia (Этап 3).
  */
 object ShellStateMachine {
 
@@ -41,7 +44,7 @@ object ShellStateMachine {
             ShellAction.PressOk -> handleOk(state, context)
             ShellAction.PressUp -> handleUp(state, context)
             ShellAction.PressDown -> handleDown(state, context)
-            ShellAction.PressLeft -> handleLeft(state)
+            ShellAction.PressLeft -> handleLeft(state, context)
             ShellAction.PressRight -> handleRight(state, context)
             ShellAction.PressGreenCall -> handleGreenCall(state, context)
             ShellAction.PressRed -> handleRed(state)
@@ -50,6 +53,9 @@ object ShellStateMachine {
             is ShellAction.TapContact -> callContactAt(state, action.index, context)
             is ShellAction.OpenContactDetail -> openContactDetail(state, action.index, context)
             is ShellAction.TapCallLogEntry -> callLogEntryAt(state, action.index, context)
+            is ShellAction.TapSmsItem -> openMessageDetail(state, action.index, context)
+            ShellAction.CapturePhoto -> triggerCameraCapture(state)
+            ShellAction.TogglePhotoFullscreen -> togglePhotoFullscreen(state)
             is ShellAction.OpenDialerWithNumber -> openDialerWithNumber(state, action.rawNumber)
         }
     }
@@ -90,11 +96,7 @@ object ShellStateMachine {
                 }
             }
 
-            is ShellScreen.ContactsList,
-            is ShellScreen.CallLogList,
-            is ShellScreen.UssdResult,
-            is ShellScreen.SectionPlaceholder,
-            ShellScreen.ServiceMenu -> ShellReduceResult(state)
+            else -> ShellReduceResult(state)
         }
     }
 
@@ -155,8 +157,13 @@ object ShellStateMachine {
             is ShellScreen.ContactsList -> callContactAt(state, screen.selectedIndex, context)
             is ShellScreen.ContactDetail -> callContactAt(state, screen.contactIndex, context)
             is ShellScreen.CallLogList -> callLogEntryAt(state, screen.selectedIndex, context)
+            is ShellScreen.MessagesList -> openMessageDetail(state, screen.selectedIndex, context)
+            is ShellScreen.MessageDetail -> callSmsSenderAt(state, screen.messageIndex, context)
+            is ShellScreen.FlashlightControl -> ShellReduceResult(state, ShellEffect.ToggleFlashlight)
+            is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
+            is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
+            is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
             is ShellScreen.UssdResult,
-            is ShellScreen.SectionPlaceholder,
             ShellScreen.ServiceMenu -> ShellReduceResult(state)
         }
     }
@@ -183,7 +190,27 @@ object ShellStateMachine {
 
             is ShellScreen.CallLogList -> backFromCallLog(state, screen.returnToMenu)
 
-            is ShellScreen.SectionPlaceholder -> backFromPlaceholder(state, screen)
+            is ShellScreen.MessagesList -> backToMenuOrHome(state, NokiaMenuItem.MESSAGES, screen.returnToMenu)
+
+            is ShellScreen.MessageDetail -> ShellReduceResult(
+                state.copy(
+                    screen = ShellScreen.MessagesList(
+                        selectedIndex = screen.messageIndex,
+                        returnToMenu = screen.returnToMenu
+                    )
+                )
+            )
+
+            is ShellScreen.FlashlightControl -> backToMenuOrHome(state, NokiaMenuItem.FLASHLIGHT, screen.returnToMenu)
+            is ShellScreen.AlarmSetup -> backToMenuOrHome(state, NokiaMenuItem.ALARM, screen.returnToMenu)
+            is ShellScreen.CameraCapture -> backToMenuOrHome(state, NokiaMenuItem.CAMERA, screen.returnToMenu)
+            is ShellScreen.PhotosGallery -> {
+                if (screen.isFullscreen) {
+                    ShellReduceResult(state.copy(screen = screen.copy(isFullscreen = false)))
+                } else {
+                    backToMenuOrHome(state, NokiaMenuItem.PHOTOS, screen.returnToMenu)
+                }
+            }
 
             is ShellScreen.Menu,
             is ShellScreen.UssdResult,
@@ -212,8 +239,13 @@ object ShellStateMachine {
                 effect = ShellEffect.ToggleNextSpeedDial(screen.contactIndex)
             )
             is ShellScreen.CallLogList -> callLogEntryAt(state, screen.selectedIndex, context)
+            is ShellScreen.MessagesList -> openMessageDetail(state, screen.selectedIndex, context)
+            is ShellScreen.MessageDetail -> callSmsSenderAt(state, screen.messageIndex, context)
+            is ShellScreen.FlashlightControl -> ShellReduceResult(state, ShellEffect.ToggleFlashlight)
+            is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
+            is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
+            is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
             is ShellScreen.UssdResult,
-            is ShellScreen.SectionPlaceholder,
             ShellScreen.ServiceMenu -> ShellReduceResult(state)
         }
     }
@@ -233,22 +265,29 @@ object ShellStateMachine {
                 ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
             }
             is ShellScreen.ContactsList -> {
-                if (context.contactsCount <= 0) {
-                    ShellReduceResult(state)
-                } else {
-                    val safe = screen.selectedIndex.coerceIn(0, context.contactsCount - 1)
-                    val next = (safe - 1 + context.contactsCount) % context.contactsCount
+                stepList(context.contactsCount, screen.selectedIndex, -1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
-                }
+                } ?: ShellReduceResult(state)
             }
             is ShellScreen.CallLogList -> {
-                if (context.callLogCount <= 0) {
-                    ShellReduceResult(state)
-                } else {
-                    val safe = screen.selectedIndex.coerceIn(0, context.callLogCount - 1)
-                    val next = (safe - 1 + context.callLogCount) % context.callLogCount
+                stepList(context.callLogCount, screen.selectedIndex, -1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
-                }
+                } ?: ShellReduceResult(state)
+            }
+            is ShellScreen.MessagesList -> {
+                stepList(context.smsCount, screen.selectedIndex, -1)?.let { next ->
+                    ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
+                } ?: ShellReduceResult(state)
+            }
+            is ShellScreen.MessageDetail -> {
+                val nextScroll = (screen.scrollOffset - 1).coerceAtLeast(0)
+                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = nextScroll)))
+            }
+            is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmMinute(+1))
+            is ShellScreen.PhotosGallery -> {
+                stepList(context.photosCount, screen.selectedIndex, -1)?.let { next ->
+                    ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
+                } ?: ShellReduceResult(state)
             }
             is ShellScreen.UssdResult -> {
                 val nextScroll = (screen.scrollOffset - 1).coerceAtLeast(0)
@@ -273,22 +312,28 @@ object ShellStateMachine {
                 ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
             }
             is ShellScreen.ContactsList -> {
-                if (context.contactsCount <= 0) {
-                    ShellReduceResult(state)
-                } else {
-                    val safe = screen.selectedIndex.coerceIn(0, context.contactsCount - 1)
-                    val next = (safe + 1) % context.contactsCount
+                stepList(context.contactsCount, screen.selectedIndex, +1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
-                }
+                } ?: ShellReduceResult(state)
             }
             is ShellScreen.CallLogList -> {
-                if (context.callLogCount <= 0) {
-                    ShellReduceResult(state)
-                } else {
-                    val safe = screen.selectedIndex.coerceIn(0, context.callLogCount - 1)
-                    val next = (safe + 1) % context.callLogCount
+                stepList(context.callLogCount, screen.selectedIndex, +1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
-                }
+                } ?: ShellReduceResult(state)
+            }
+            is ShellScreen.MessagesList -> {
+                stepList(context.smsCount, screen.selectedIndex, +1)?.let { next ->
+                    ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
+                } ?: ShellReduceResult(state)
+            }
+            is ShellScreen.MessageDetail -> {
+                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = screen.scrollOffset + 1)))
+            }
+            is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmMinute(-1))
+            is ShellScreen.PhotosGallery -> {
+                stepList(context.photosCount, screen.selectedIndex, +1)?.let { next ->
+                    ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
+                } ?: ShellReduceResult(state)
             }
             is ShellScreen.UssdResult -> {
                 ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = screen.scrollOffset + 1)))
@@ -297,7 +342,10 @@ object ShellStateMachine {
         }
     }
 
-    private fun handleLeft(state: ShellNavState): ShellReduceResult {
+    private fun handleLeft(
+        state: ShellNavState,
+        context: ShellReduceContext
+    ): ShellReduceResult {
         val menuCount = NokiaMenuItem.entries.size
         return when (val screen = state.screen) {
             is ShellScreen.Dialer -> eraseLastDialChar(state, screen)
@@ -313,6 +361,20 @@ object ShellStateMachine {
                     )
                 )
             )
+            is ShellScreen.MessageDetail -> ShellReduceResult(
+                state.copy(
+                    screen = ShellScreen.MessagesList(
+                        selectedIndex = screen.messageIndex,
+                        returnToMenu = screen.returnToMenu
+                    )
+                )
+            )
+            is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmHour(-1))
+            is ShellScreen.PhotosGallery -> {
+                stepList(context.photosCount, screen.selectedIndex, -1)?.let { next ->
+                    ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
+                } ?: ShellReduceResult(state)
+            }
             else -> ShellReduceResult(state)
         }
     }
@@ -328,6 +390,13 @@ object ShellStateMachine {
                 ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
             }
             is ShellScreen.ContactsList -> openContactDetail(state, screen.selectedIndex, context)
+            is ShellScreen.MessagesList -> openMessageDetail(state, screen.selectedIndex, context)
+            is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmHour(+1))
+            is ShellScreen.PhotosGallery -> {
+                stepList(context.photosCount, screen.selectedIndex, +1)?.let { next ->
+                    ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
+                } ?: ShellReduceResult(state)
+            }
             else -> ShellReduceResult(state)
         }
     }
@@ -345,10 +414,9 @@ object ShellStateMachine {
             is ShellScreen.ContactsList -> callContactAt(state, screen.selectedIndex, context)
             is ShellScreen.ContactDetail -> callContactAt(state, screen.contactIndex, context)
             is ShellScreen.CallLogList -> callLogEntryAt(state, screen.selectedIndex, context)
-            is ShellScreen.Menu,
-            is ShellScreen.UssdResult,
-            is ShellScreen.SectionPlaceholder,
-            ShellScreen.ServiceMenu -> ShellReduceResult(state)
+            is ShellScreen.MessageDetail -> callSmsSenderAt(state, screen.messageIndex, context)
+            is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
+            else -> ShellReduceResult(state)
         }
     }
 
@@ -372,7 +440,25 @@ object ShellStateMachine {
                 )
             )
             is ShellScreen.CallLogList -> backFromCallLog(state, screen.returnToMenu)
-            is ShellScreen.SectionPlaceholder -> backFromPlaceholder(state, screen)
+            is ShellScreen.MessagesList -> backToMenuOrHome(state, NokiaMenuItem.MESSAGES, screen.returnToMenu)
+            is ShellScreen.MessageDetail -> ShellReduceResult(
+                state.copy(
+                    screen = ShellScreen.MessagesList(
+                        selectedIndex = screen.messageIndex,
+                        returnToMenu = screen.returnToMenu
+                    )
+                )
+            )
+            is ShellScreen.FlashlightControl -> backToMenuOrHome(state, NokiaMenuItem.FLASHLIGHT, screen.returnToMenu)
+            is ShellScreen.AlarmSetup -> backToMenuOrHome(state, NokiaMenuItem.ALARM, screen.returnToMenu)
+            is ShellScreen.CameraCapture -> backToMenuOrHome(state, NokiaMenuItem.CAMERA, screen.returnToMenu)
+            is ShellScreen.PhotosGallery -> {
+                if (screen.isFullscreen) {
+                    ShellReduceResult(state.copy(screen = screen.copy(isFullscreen = false)))
+                } else {
+                    backToMenuOrHome(state, NokiaMenuItem.PHOTOS, screen.returnToMenu)
+                }
+            }
             is ShellScreen.Menu,
             is ShellScreen.Dialer,
             is ShellScreen.UssdResult,
@@ -393,13 +479,23 @@ object ShellStateMachine {
                 state = state.copy(screen = ShellScreen.CallLogList(selectedIndex = 0, returnToMenu = true)),
                 effect = ShellEffect.RefreshData
             )
-            else -> ShellReduceResult(
-                state.copy(
-                    screen = ShellScreen.SectionPlaceholder(
-                        item = item,
-                        returnToMenu = true
-                    )
-                )
+            NokiaMenuItem.MESSAGES -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.MessagesList(selectedIndex = 0, returnToMenu = true)),
+                effect = ShellEffect.RefreshData
+            )
+            NokiaMenuItem.FLASHLIGHT -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.FlashlightControl(returnToMenu = true))
+            )
+            NokiaMenuItem.ALARM -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.AlarmSetup(returnToMenu = true))
+            )
+            NokiaMenuItem.CAMERA -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.CameraCapture(returnToMenu = true)),
+                effect = ShellEffect.TurnOffFlashlightForCamera
+            )
+            NokiaMenuItem.PHOTOS -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.PhotosGallery(selectedIndex = 0, isFullscreen = false, returnToMenu = true)),
+                effect = ShellEffect.RefreshData
             )
         }
     }
@@ -422,6 +518,25 @@ object ShellStateMachine {
         )
     }
 
+    private fun openMessageDetail(
+        state: ShellNavState,
+        index: Int,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        val current = state.screen as? ShellScreen.MessagesList ?: return ShellReduceResult(state)
+        if (context.smsCount <= 0) return ShellReduceResult(state)
+        val safeIndex = index.coerceIn(0, context.smsCount - 1)
+        return ShellReduceResult(
+            state.copy(
+                screen = ShellScreen.MessageDetail(
+                    messageIndex = safeIndex,
+                    scrollOffset = 0,
+                    returnToMenu = current.returnToMenu
+                )
+            )
+        )
+    }
+
     private fun callContactAt(
         state: ShellNavState,
         index: Int,
@@ -431,10 +546,7 @@ object ShellStateMachine {
         val safeIndex = index.coerceIn(0, context.contactsCount - 1)
         val phone = context.contactPhoneAt(safeIndex)?.trim().orEmpty()
         if (phone.isEmpty()) return ShellReduceResult(state)
-        return ShellReduceResult(
-            state = state,
-            effect = ShellEffect.PlaceCall(phone)
-        )
+        return ShellReduceResult(state = state, effect = ShellEffect.PlaceCall(phone))
     }
 
     private fun callLogEntryAt(
@@ -446,10 +558,29 @@ object ShellStateMachine {
         val safeIndex = index.coerceIn(0, context.callLogCount - 1)
         val number = context.callLogNumberAt(safeIndex)?.trim().orEmpty()
         if (number.isEmpty()) return ShellReduceResult(state)
-        return ShellReduceResult(
-            state = state,
-            effect = ShellEffect.PlaceCall(number)
-        )
+        return ShellReduceResult(state = state, effect = ShellEffect.PlaceCall(number))
+    }
+
+    private fun callSmsSenderAt(
+        state: ShellNavState,
+        index: Int,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        if (context.smsCount <= 0) return ShellReduceResult(state)
+        val safeIndex = index.coerceIn(0, context.smsCount - 1)
+        val phone = context.smsSenderPhoneAt(safeIndex)?.trim().orEmpty()
+        if (phone.isEmpty()) return ShellReduceResult(state)
+        return ShellReduceResult(state = state, effect = ShellEffect.PlaceCall(phone))
+    }
+
+    private fun triggerCameraCapture(state: ShellNavState): ShellReduceResult {
+        if (state.screen !is ShellScreen.CameraCapture) return ShellReduceResult(state)
+        return ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
+    }
+
+    private fun togglePhotoFullscreen(state: ShellNavState): ShellReduceResult {
+        val current = state.screen as? ShellScreen.PhotosGallery ?: return ShellReduceResult(state)
+        return ShellReduceResult(state.copy(screen = current.copy(isFullscreen = !current.isFullscreen)))
     }
 
     private fun openDialerWithNumber(state: ShellNavState, rawNumber: String): ShellReduceResult {
@@ -467,29 +598,26 @@ object ShellStateMachine {
         }
     }
 
+    private fun stepList(count: Int, current: Int, delta: Int): Int? {
+        if (count <= 0) return null
+        val safe = current.coerceIn(0, count - 1)
+        return (safe + delta + count) % count
+    }
+
     private fun backFromContacts(state: ShellNavState, returnToMenu: Boolean): ShellReduceResult =
-        if (returnToMenu) {
-            ShellReduceResult(state.copy(screen = ShellScreen.Menu(selectedIndex = NokiaMenuItem.CONTACTS.ordinal)))
-        } else {
-            ShellReduceResult(state.copy(screen = ShellScreen.Home))
-        }
+        backToMenuOrHome(state, NokiaMenuItem.CONTACTS, returnToMenu)
 
     private fun backFromCallLog(state: ShellNavState, returnToMenu: Boolean): ShellReduceResult =
-        if (returnToMenu) {
-            ShellReduceResult(state.copy(screen = ShellScreen.Menu(selectedIndex = NokiaMenuItem.CALLS.ordinal)))
-        } else {
-            ShellReduceResult(state.copy(screen = ShellScreen.Home))
-        }
+        backToMenuOrHome(state, NokiaMenuItem.CALLS, returnToMenu)
 
-    private fun backFromPlaceholder(
+    private fun backToMenuOrHome(
         state: ShellNavState,
-        screen: ShellScreen.SectionPlaceholder
-    ): ShellReduceResult {
-        return if (screen.returnToMenu) {
-            ShellReduceResult(state.copy(screen = ShellScreen.Menu(selectedIndex = screen.item.ordinal)))
-        } else {
-            ShellReduceResult(state.copy(screen = ShellScreen.Home))
-        }
+        item: NokiaMenuItem,
+        returnToMenu: Boolean
+    ): ShellReduceResult = if (returnToMenu) {
+        ShellReduceResult(state.copy(screen = ShellScreen.Menu(selectedIndex = item.ordinal)))
+    } else {
+        ShellReduceResult(state.copy(screen = ShellScreen.Home))
     }
 
     private fun eraseLastDialChar(state: ShellNavState, screen: ShellScreen.Dialer): ShellReduceResult {

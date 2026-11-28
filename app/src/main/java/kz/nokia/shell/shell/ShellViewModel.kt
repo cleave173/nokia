@@ -9,15 +9,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kz.nokia.shell.alarm.AlarmConfig
+import kz.nokia.shell.alarm.AlarmScheduler
+import kz.nokia.shell.alarm.AlarmStore
+import kz.nokia.shell.alarm.InMemoryAlarmStore
 import kz.nokia.shell.data.CallLogLoadState
 import kz.nokia.shell.data.ContactsLoadState
 import kz.nokia.shell.data.ContactsProcessor
 import kz.nokia.shell.data.InMemorySpeedDialStore
+import kz.nokia.shell.data.PhotosLoadState
 import kz.nokia.shell.data.RingerModeController
+import kz.nokia.shell.data.SmsLoadState
 import kz.nokia.shell.data.SpeedDialEntry
 import kz.nokia.shell.data.SpeedDialStore
 import kz.nokia.shell.system.BatteryState
 import kz.nokia.shell.system.ClockState
+import kz.nokia.shell.system.FlashlightController
 import kz.nokia.shell.system.NetworkState
 import kz.nokia.shell.system.ShellFeedback
 import kz.nokia.shell.telecom.UssdResponse
@@ -37,7 +44,22 @@ fun interface DataRefresher {
 private data class DataSnapshot(
     val contacts: ContactsLoadState,
     val callLog: CallLogLoadState,
+    val sms: SmsLoadState,
+    val photos: PhotosLoadState,
     val speedDial: Map<Char, SpeedDialEntry>
+)
+
+private data class HardwareSnapshot(
+    val battery: BatteryState,
+    val network: NetworkState,
+    val clock: ClockState,
+    val isFlashlightOn: Boolean,
+    val isFlashlightAvailable: Boolean
+)
+
+private data class UtilitySnapshot(
+    val alarmConfig: AlarmConfig,
+    val cameraCaptureTrigger: Int
 )
 
 class ShellViewModel(
@@ -46,55 +68,105 @@ class ShellViewModel(
     clockFlow: StateFlow<ClockState>,
     private val contactsFlow: StateFlow<ContactsLoadState> = MutableStateFlow(ContactsLoadState.Loaded(emptyList())),
     private val callLogFlow: StateFlow<CallLogLoadState> = MutableStateFlow(CallLogLoadState.Loaded(emptyList())),
+    private val smsFlow: StateFlow<SmsLoadState> = MutableStateFlow(SmsLoadState.Loaded(emptyList())),
+    private val photosFlow: StateFlow<PhotosLoadState> = MutableStateFlow(PhotosLoadState.Loaded(emptyList())),
     private val speedDialStore: SpeedDialStore = InMemorySpeedDialStore(),
     private val ringerModeController: RingerModeController = RingerModeController.NoOp,
+    private val flashlightController: FlashlightController = FlashlightController.NoOp,
+    private val alarmStore: AlarmStore = InMemoryAlarmStore(),
+    private val alarmScheduler: AlarmScheduler = AlarmScheduler.NoOp,
     private val callExecutor: CallExecutor = CallExecutor { false },
     private val ussdExecutor: UssdExecutor = UssdExecutor { _, _ -> },
     private val dataRefresher: DataRefresher = DataRefresher {},
+    private val photosRefresher: DataRefresher = DataRefresher {},
     private val feedback: ShellFeedback = ShellFeedback.NoOp
 ) : ViewModel() {
 
     private val navState = MutableStateFlow(
         ShellNavState(isSilentMode = ringerModeController.isSystemSilent())
     )
+    private val cameraCaptureTrigger = MutableStateFlow(0)
 
     private val dataSnapshotFlow = combine(
         contactsFlow,
         callLogFlow,
+        smsFlow,
+        photosFlow,
         speedDialStore.assignments
-    ) { contacts, callLog, speedDial ->
-        DataSnapshot(contacts = contacts, callLog = callLog, speedDial = speedDial)
+    ) { contacts, callLog, sms, photos, speedDial ->
+        DataSnapshot(
+            contacts = contacts,
+            callLog = callLog,
+            sms = sms,
+            photos = photos,
+            speedDial = speedDial
+        )
+    }
+
+    private val hardwareSnapshotFlow = combine(
+        batteryFlow,
+        networkFlow,
+        clockFlow,
+        flashlightController.isOn,
+        flashlightController.isAvailable
+    ) { battery, network, clock, torchOn, torchAvailable ->
+        HardwareSnapshot(
+            battery = battery,
+            network = network,
+            clock = clock,
+            isFlashlightOn = torchOn,
+            isFlashlightAvailable = torchAvailable
+        )
+    }
+
+    private val utilitySnapshotFlow = combine(
+        alarmStore.config,
+        cameraCaptureTrigger
+    ) { alarm, captureTrigger ->
+        UtilitySnapshot(
+            alarmConfig = alarm,
+            cameraCaptureTrigger = captureTrigger
+        )
     }
 
     val uiState: StateFlow<ShellUiState> = combine(
         navState,
-        batteryFlow,
-        networkFlow,
-        clockFlow,
-        dataSnapshotFlow
-    ) { nav, battery, network, clock, data ->
+        hardwareSnapshotFlow,
+        dataSnapshotFlow,
+        utilitySnapshotFlow
+    ) { nav, hw, data, util ->
         val enrichedScreen = enrichScreenWithData(nav.screen, data)
         ShellUiState(
             screen = enrichedScreen,
             isSilentMode = nav.isSilentMode,
-            isFlashlightOn = nav.isFlashlightOn,
-            battery = battery,
-            network = network,
-            clock = clock,
+            isFlashlightOn = hw.isFlashlightOn,
+            isFlashlightAvailable = hw.isFlashlightAvailable,
+            battery = hw.battery,
+            network = hw.network,
+            clock = hw.clock,
             contactsState = data.contacts,
             callLogState = data.callLog,
-            speedDialAssignments = data.speedDial
+            smsState = data.sms,
+            photosState = data.photos,
+            alarmConfig = util.alarmConfig,
+            speedDialAssignments = data.speedDial,
+            cameraCaptureTrigger = util.cameraCaptureTrigger
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = ShellUiState(
             isSilentMode = navState.value.isSilentMode,
+            isFlashlightOn = flashlightController.isOn.value,
+            isFlashlightAvailable = flashlightController.isAvailable.value,
             battery = batteryFlow.value,
             network = networkFlow.value,
             clock = clockFlow.value,
             contactsState = contactsFlow.value,
             callLogState = callLogFlow.value,
+            smsState = smsFlow.value,
+            photosState = photosFlow.value,
+            alarmConfig = alarmStore.config.value,
             speedDialAssignments = speedDialStore.assignments.value
         )
     )
@@ -135,14 +207,27 @@ class ShellViewModel(
         navState.update { it.copy(isSilentMode = systemSilent) }
     }
 
+    fun onPhotoSavedToGallery() {
+        photosRefresher.refresh()
+    }
+
     private fun buildReduceContext(): ShellReduceContext {
         val contacts = (contactsFlow.value as? ContactsLoadState.Loaded)?.contacts.orEmpty()
         val callLog = (callLogFlow.value as? CallLogLoadState.Loaded)?.entries.orEmpty()
+        val sms = (smsFlow.value as? SmsLoadState.Loaded)?.messages.orEmpty()
+        val photos = (photosFlow.value as? PhotosLoadState.Loaded)?.photos.orEmpty()
+
         return ShellReduceContext(
             contactsCount = contacts.size,
             callLogCount = callLog.size,
+            smsCount = sms.size,
+            photosCount = photos.size,
             contactPhoneAt = { idx -> contacts.getOrNull(idx)?.phone },
             callLogNumberAt = { idx -> callLog.getOrNull(idx)?.rawNumber },
+            smsSenderPhoneAt = { idx ->
+                val item = sms.getOrNull(idx)
+                if (item != null && item.isNumericSender) item.rawAddress else null
+            },
             speedDialPhoneForDigit = { digit -> speedDialStore.getEntry(digit)?.phone }
         )
     }
@@ -200,6 +285,37 @@ class ShellViewModel(
                 }
             }
 
+            ShellEffect.ToggleFlashlight -> {
+                flashlightController.toggle()
+            }
+
+            ShellEffect.TurnOffFlashlightForCamera -> {
+                flashlightController.turnOffForCamera()
+            }
+
+            ShellEffect.ToggleAlarmEnabled -> {
+                val updated = alarmStore.toggleEnabled()
+                alarmScheduler.sync(updated)
+            }
+
+            is ShellEffect.AdjustAlarmHour -> {
+                val updated = alarmStore.adjustHour(effect.delta)
+                if (updated.enabled) {
+                    alarmScheduler.sync(updated)
+                }
+            }
+
+            is ShellEffect.AdjustAlarmMinute -> {
+                val updated = alarmStore.adjustMinute(effect.deltaSteps)
+                if (updated.enabled) {
+                    alarmScheduler.sync(updated)
+                }
+            }
+
+            ShellEffect.CaptureCameraPhoto -> {
+                cameraCaptureTrigger.update { it + 1 }
+            }
+
             ShellEffect.RefreshData -> dataRefresher.refresh()
         }
     }
@@ -207,6 +323,8 @@ class ShellViewModel(
     private fun enrichScreenWithData(screen: ShellScreen, data: DataSnapshot): ShellScreen {
         val loadedContacts = (data.contacts as? ContactsLoadState.Loaded)?.contacts.orEmpty()
         val loadedCalls = (data.callLog as? CallLogLoadState.Loaded)?.entries.orEmpty()
+        val loadedSms = (data.sms as? SmsLoadState.Loaded)?.messages.orEmpty()
+        val loadedPhotos = (data.photos as? PhotosLoadState.Loaded)?.photos.orEmpty()
 
         return when (screen) {
             is ShellScreen.Dialer -> {
@@ -214,18 +332,20 @@ class ShellViewModel(
                 screen.copy(matchedContactName = match?.name)
             }
             is ShellScreen.ContactsList -> {
-                if (loadedContacts.isEmpty()) {
-                    screen.copy(selectedIndex = 0)
-                } else {
-                    screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedContacts.lastIndex))
-                }
+                if (loadedContacts.isEmpty()) screen.copy(selectedIndex = 0)
+                else screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedContacts.lastIndex))
             }
             is ShellScreen.CallLogList -> {
-                if (loadedCalls.isEmpty()) {
-                    screen.copy(selectedIndex = 0)
-                } else {
-                    screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedCalls.lastIndex))
-                }
+                if (loadedCalls.isEmpty()) screen.copy(selectedIndex = 0)
+                else screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedCalls.lastIndex))
+            }
+            is ShellScreen.MessagesList -> {
+                if (loadedSms.isEmpty()) screen.copy(selectedIndex = 0)
+                else screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedSms.lastIndex))
+            }
+            is ShellScreen.PhotosGallery -> {
+                if (loadedPhotos.isEmpty()) screen.copy(selectedIndex = 0, isFullscreen = false)
+                else screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedPhotos.lastIndex))
             }
             else -> screen
         }
@@ -237,11 +357,17 @@ class ShellViewModel(
         private val clockFlow: StateFlow<ClockState>,
         private val contactsFlow: StateFlow<ContactsLoadState>,
         private val callLogFlow: StateFlow<CallLogLoadState>,
+        private val smsFlow: StateFlow<SmsLoadState>,
+        private val photosFlow: StateFlow<PhotosLoadState>,
         private val speedDialStore: SpeedDialStore,
         private val ringerModeController: RingerModeController,
+        private val flashlightController: FlashlightController,
+        private val alarmStore: AlarmStore,
+        private val alarmScheduler: AlarmScheduler,
         private val callExecutor: CallExecutor,
         private val ussdExecutor: UssdExecutor,
         private val dataRefresher: DataRefresher,
+        private val photosRefresher: DataRefresher,
         private val feedback: ShellFeedback
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -252,11 +378,17 @@ class ShellViewModel(
                 clockFlow = clockFlow,
                 contactsFlow = contactsFlow,
                 callLogFlow = callLogFlow,
+                smsFlow = smsFlow,
+                photosFlow = photosFlow,
                 speedDialStore = speedDialStore,
                 ringerModeController = ringerModeController,
+                flashlightController = flashlightController,
+                alarmStore = alarmStore,
+                alarmScheduler = alarmScheduler,
                 callExecutor = callExecutor,
                 ussdExecutor = ussdExecutor,
                 dataRefresher = dataRefresher,
+                photosRefresher = photosRefresher,
                 feedback = feedback
             ) as T
         }

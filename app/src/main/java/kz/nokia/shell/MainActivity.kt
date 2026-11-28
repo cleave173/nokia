@@ -36,14 +36,22 @@ class MainActivity : ComponentActivity() {
             clockFlow = app.clockMonitor.state,
             contactsFlow = app.contactsRepository.state,
             callLogFlow = app.callLogRepository.state,
+            smsFlow = app.smsRepository.state,
+            photosFlow = app.photosRepository.state,
             speedDialStore = app.speedDialStore,
             ringerModeController = app.ringerModeController,
+            flashlightController = app.flashlightController,
+            alarmStore = app.alarmStore,
+            alarmScheduler = app.alarmScheduler,
             callExecutor = { rawNumber -> app.phoneCallController.placeVoiceCall(rawNumber) },
             ussdExecutor = { code, onResult -> app.phoneCallController.sendUssd(code, onResult) },
             dataRefresher = {
                 app.contactsRepository.refreshAsync()
                 app.callLogRepository.refreshAsync()
+                app.smsRepository.refreshAsync()
+                app.photosRepository.refreshAsync()
             },
+            photosRefresher = { app.photosRepository.refreshAsync() },
             feedback = app.shellFeedback
         )
         viewModel = ViewModelProvider(this, factory)[ShellViewModel::class.java]
@@ -58,6 +66,8 @@ class MainActivity : ComponentActivity() {
                     Lifecycle.Event.ON_RESUME -> {
                         app.contactsRepository.refreshAsync()
                         app.callLogRepository.refreshAsync()
+                        app.smsRepository.refreshAsync()
+                        app.photosRepository.refreshAsync()
                         viewModel.syncSilentFromSystem()
                     }
 
@@ -87,6 +97,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onKeyTouchDown = { symbol ->
                         viewModel.emitKeyTouchFeedback(symbol)
+                    },
+                    loadPhotoBitmap = { uriString ->
+                        app.photosRepository.loadPreviewBitmap(uriString)
+                    },
+                    onPhotoSaved = {
+                        viewModel.onPhotoSavedToGallery()
                     }
                 )
             }

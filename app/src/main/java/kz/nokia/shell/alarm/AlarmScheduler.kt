@@ -6,18 +6,6 @@ import android.content.Context
 import android.content.Intent
 import kz.nokia.shell.MainActivity
 
-interface AlarmScheduler {
-    fun sync(config: AlarmConfig)
-    fun scheduleNext(config: AlarmConfig)
-    fun cancel()
-
-    object NoOp : AlarmScheduler {
-        override fun sync(config: AlarmConfig) = Unit
-        override fun scheduleNext(config: AlarmConfig) = Unit
-        override fun cancel() = Unit
-    }
-}
-
 /**
  * Планировщик ежедневного будильника через `AlarmManager.setAlarmClock(...)`,
  * устойчивый к агрессивному энергосбережению One UI 7 на Samsung Galaxy A07.

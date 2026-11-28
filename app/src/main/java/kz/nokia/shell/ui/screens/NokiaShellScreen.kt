@@ -1,5 +1,6 @@
 package kz.nokia.shell.ui.screens
 
+import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -20,6 +21,8 @@ fun NokiaShellScreen(
     state: ShellUiState,
     onAction: (ShellAction) -> Unit,
     onKeyTouchDown: (Char?) -> Unit,
+    loadPhotoBitmap: suspend (String) -> Bitmap? = { null },
+    onPhotoSaved: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     NokiaHardwareFrame(
@@ -102,14 +105,60 @@ fun NokiaShellScreen(
                 modifier = Modifier.weight(1f)
             )
 
-            is ShellScreen.UssdResult -> UssdResultLcdContent(
-                screen = screen,
+            is ShellScreen.MessagesList -> MessagesListLcdContent(
+                smsState = state.smsState,
+                selectedIndex = screen.selectedIndex,
+                onOpenMessage = { idx ->
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.TapSmsItem(idx))
+                },
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
                 modifier = Modifier.weight(1f)
             )
 
-            is ShellScreen.SectionPlaceholder -> SectionPlaceholderLcdContent(
-                item = screen.item,
+            is ShellScreen.MessageDetail -> MessageDetailLcdContent(
+                smsState = state.smsState,
+                messageIndex = screen.messageIndex,
+                scrollOffset = screen.scrollOffset,
+                onCallSenderClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
+                onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
+            is ShellScreen.FlashlightControl -> FlashlightLcdContent(
+                isFlashlightOn = state.isFlashlightOn,
+                isAvailable = state.isFlashlightAvailable,
+                onToggleClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressOk) },
+                onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
+            is ShellScreen.AlarmSetup -> AlarmSetupLcdContent(
+                config = state.alarmConfig,
+                onToggleClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressOk) },
+                onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
+            is ShellScreen.CameraCapture -> CameraCaptureLcdContent(
+                captureTrigger = state.cameraCaptureTrigger,
+                onCaptureClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.CapturePhoto) },
+                onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                onPhotoSaved = onPhotoSaved,
+                modifier = Modifier.weight(1f)
+            )
+
+            is ShellScreen.PhotosGallery -> PhotosGalleryLcdContent(
+                photosState = state.photosState,
+                selectedIndex = screen.selectedIndex,
+                isFullscreen = screen.isFullscreen,
+                loadBitmap = loadPhotoBitmap,
+                onToggleFullscreen = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.TogglePhotoFullscreen) },
+                onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
+            is ShellScreen.UssdResult -> UssdResultLcdContent(
+                screen = screen,
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
                 modifier = Modifier.weight(1f)
             )

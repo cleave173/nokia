@@ -10,6 +10,18 @@ data class AlarmConfig(
     val enabled: Boolean = false
 )
 
+interface AlarmScheduler {
+    fun sync(config: AlarmConfig)
+    fun scheduleNext(config: AlarmConfig)
+    fun cancel()
+
+    object NoOp : AlarmScheduler {
+        override fun sync(config: AlarmConfig) = Unit
+        override fun scheduleNext(config: AlarmConfig) = Unit
+        override fun cancel() = Unit
+    }
+}
+
 /**
  * Чистые вычисления времени будильника (с учётом перехода на завтра, если время сегодня уже прошло).
  */

@@ -228,25 +228,6 @@ fun MenuLcdContent(
 }
 
 /**
- * Аккуратный экран-заглушка для разделов меню (подключаемых в Этапах 2–3).
- */
-@Composable
-fun SectionPlaceholderLcdContent(
-    item: NokiaMenuItem,
-    onBackClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    LcdMessageTemplate(
-        header = item.title.uppercase(),
-        body = item.title,
-        hint = item.stageHint,
-        rightSoftLabel = "Назад",
-        onRightSoftClick = onBackClick,
-        modifier = modifier
-    )
-}
-
-/**
  * Базовый экран-заглушка сервисного меню `*#9999#` (будет доработан в Этапе 4).
  */
 @Composable
