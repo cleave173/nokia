@@ -18,9 +18,34 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            val storeFilePath = System.getenv("NOKIA_RELEASE_STORE_FILE")?.trim()
+            val storePass = System.getenv("NOKIA_RELEASE_STORE_PASSWORD")
+            val alias = System.getenv("NOKIA_RELEASE_KEY_ALIAS")?.trim()
+            val keyPass = System.getenv("NOKIA_RELEASE_KEY_PASSWORD")
+            val keystoreFile = storeFilePath?.takeIf { it.isNotEmpty() }?.let { file(it) }
+
+            if (keystoreFile != null && keystoreFile.isFile &&
+                !storePass.isNullOrEmpty() &&
+                !alias.isNullOrEmpty() &&
+                !keyPass.isNullOrEmpty()
+            ) {
+                storeFile = keystoreFile
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            } else {
+                initWith(signingConfigs.getByName("debug"))
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
