@@ -3,6 +3,8 @@ package kz.nokia.shell.kiosk
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.admin.DevicePolicyManager
 import android.app.role.RoleManager
 import android.content.ComponentName
@@ -10,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.telecom.TelecomManager
 import androidx.core.content.ContextCompat
@@ -27,7 +30,13 @@ data class KioskSystemStatus(
     val hasCallLogPermission: Boolean = false,
     val hasSmsPermission: Boolean = false,
     val hasCameraPermission: Boolean = false,
-    val hasPhotosPermission: Boolean = false
+    val hasPhotosPermission: Boolean = false,
+    val hasCallPhonePermission: Boolean = false,
+    val hasPhoneStatePermission: Boolean = false,
+    val hasNotificationsPermission: Boolean = false,
+    val canUseFullScreenIntent: Boolean = false,
+    val canScheduleExactAlarms: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = false
 )
 
 interface KioskController {
@@ -77,6 +86,9 @@ class AndroidKioskController(context: Context) : KioskController {
     private val dpm = appContext.getSystemService(DevicePolicyManager::class.java)
     private val activityManager = appContext.getSystemService(ActivityManager::class.java)
     private val telecomManager = appContext.getSystemService(TelecomManager::class.java)
+    private val notificationManager = appContext.getSystemService(NotificationManager::class.java)
+    private val alarmManager = appContext.getSystemService(AlarmManager::class.java)
+    private val powerManager = appContext.getSystemService(PowerManager::class.java)
     private val roleManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         appContext.getSystemService(RoleManager::class.java)
     } else {
@@ -138,7 +150,10 @@ class AndroidKioskController(context: Context) : KioskController {
             try {
                 dpm?.setLockTaskPackages(adminComponent, arrayOf(appContext.packageName))
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    dpm?.setLockTaskFeatures(adminComponent, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
+                    dpm?.setLockTaskFeatures(
+                        adminComponent,
+                        DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS
+                    )
                 }
                 if (!isInLockTaskMode()) {
                     activity.startLockTask()
@@ -182,8 +197,54 @@ class AndroidKioskController(context: Context) : KioskController {
             hasCallLogPermission = isGranted(Manifest.permission.READ_CALL_LOG),
             hasSmsPermission = isGranted(Manifest.permission.READ_SMS),
             hasCameraPermission = isGranted(Manifest.permission.CAMERA),
-            hasPhotosPermission = hasPhotosPermission()
+            hasPhotosPermission = hasPhotosPermission(),
+            hasCallPhonePermission = isGranted(Manifest.permission.CALL_PHONE),
+            hasPhoneStatePermission = isGranted(Manifest.permission.READ_PHONE_STATE),
+            hasNotificationsPermission = hasNotificationsPermission(),
+            canUseFullScreenIntent = canUseFullScreenIntent(),
+            canScheduleExactAlarms = canScheduleExactAlarms(),
+            isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations()
         )
+    }
+
+    private fun hasNotificationsPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            isGranted(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            true
+        }
+    }
+
+    private fun canUseFullScreenIntent(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                notificationManager?.canUseFullScreenIntent() == true
+            } catch (_: RuntimeException) {
+                false
+            }
+        } else {
+            true
+        }
+    }
+
+    private fun canScheduleExactAlarms(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                alarmManager?.canScheduleExactAlarms() == true
+            } catch (_: RuntimeException) {
+                false
+            }
+        } else {
+            true
+        }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        return try {
+            powerManager?.isIgnoringBatteryOptimizations(appContext.packageName) == true
+        } catch (_: RuntimeException) {
+            false
+        }
     }
 
     override fun buildRequestDialerRoleIntent(): Intent {

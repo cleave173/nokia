@@ -26,4 +26,6 @@ sealed interface ShellAction {
     data object CapturePhoto : ShellAction
     data object TogglePhotoFullscreen : ShellAction
     data class OpenDialerWithNumber(val rawNumber: String) : ShellAction
+    data object ReturnHome : ShellAction
+    data object CloseAdminIfOpen : ShellAction
 }

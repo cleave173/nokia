@@ -281,11 +281,15 @@ class ShellStateMachineTest {
         val downWrapped = ShellStateMachine.reduce(upWrapped.state, ShellAction.PressDown, testContext)
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), downWrapped.state.screen)
 
-        // Item 1 (Status view) -> Back to ServiceMenu
+        // Item 1 (Status view) -> scroll ▲/▼ -> Back to ServiceMenu
         val statusView = ShellStateMachine.reduce(downWrapped.state, ShellAction.PressOk, testContext)
-        assertEquals(ShellScreen.AdminStatusView, statusView.state.screen)
+        assertEquals(ShellScreen.AdminStatusView(), statusView.state.screen)
         assertEquals(ShellEffect.RefreshAdminStatus, statusView.effect)
-        val backFromStatus = ShellStateMachine.reduce(statusView.state, ShellAction.PressRightSoft, testContext)
+        val statusScrolledDown = ShellStateMachine.reduce(statusView.state, ShellAction.PressDown, testContext)
+        assertEquals(ShellScreen.AdminStatusView(scrollOffset = 1), statusScrolledDown.state.screen)
+        val statusScrolledUp = ShellStateMachine.reduce(statusScrolledDown.state, ShellAction.PressUp, testContext)
+        assertEquals(ShellScreen.AdminStatusView(scrollOffset = 0), statusScrolledUp.state.screen)
+        val backFromStatus = ShellStateMachine.reduce(statusScrolledUp.state, ShellAction.PressRightSoft, testContext)
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), backFromStatus.state.screen)
 
         // Digit shortcuts 2..6 emit expected host effects
@@ -341,5 +345,64 @@ class ShellStateMachineTest {
         // Item 8 (or Red) exits cleanly back to Home
         val exitHome = ShellStateMachine.reduce(savedPin.state, ShellAction.PressDigit('8'), testContext)
         assertEquals(ShellScreen.Home, exitHome.state.screen)
+    }
+
+    @Test
+    fun `long press zero and asterisk enter plus, ReturnHome resets any subscreen, and CloseAdminIfOpen secures admin screens`() {
+        // Both '*' and '0' long press from Home start Dialer("+")
+        assertEquals(
+            ShellScreen.Dialer(rawInput = "+"),
+            ShellStateMachine.reduce(ShellNavState(), ShellAction.LongPressDigit('0'), testContext).state.screen
+        )
+        assertEquals(
+            ShellScreen.Dialer(rawInput = "+"),
+            ShellStateMachine.reduce(ShellNavState(), ShellAction.LongPressDigit('*'), testContext).state.screen
+        )
+
+        // Inside empty Dialer, both '0' and '*' long press insert "+"; non-empty Dialer ignores it
+        assertEquals(
+            ShellScreen.Dialer(rawInput = "+"),
+            ShellStateMachine.reduce(ShellNavState(ShellScreen.Dialer("")), ShellAction.LongPressDigit('*'), testContext).state.screen
+        )
+        assertEquals(
+            ShellScreen.Dialer(rawInput = "+"),
+            ShellStateMachine.reduce(ShellNavState(ShellScreen.Dialer("")), ShellAction.LongPressDigit('0'), testContext).state.screen
+        )
+        assertEquals(
+            ShellScreen.Dialer(rawInput = "8701"),
+            ShellStateMachine.reduce(ShellNavState(ShellScreen.Dialer("8701")), ShellAction.LongPressDigit('*'), testContext).state.screen
+        )
+
+        // ReturnHome returns from any screen (Menu, ContactsList, Dialer, ServiceMenu)
+        listOf(
+            ShellScreen.Menu(2),
+            ShellScreen.ContactsList(1, returnToMenu = true),
+            ShellScreen.Dialer("112"),
+            ShellScreen.ServiceMenu(1)
+        ).forEach { screen ->
+            val returned = ShellStateMachine.reduce(ShellNavState(screen), ShellAction.ReturnHome, testContext)
+            assertEquals(ShellScreen.Home, returned.state.screen)
+        }
+
+        // CloseAdminIfOpen locks all admin screens back to Home, leaving regular screens intact
+        listOf(
+            ShellScreen.AdminPinPrompt("12"),
+            ShellScreen.ServiceMenu(2),
+            ShellScreen.AdminStatusView(1),
+            ShellScreen.AdminPinChange("99")
+        ).forEach { adminScreen ->
+            val locked = ShellStateMachine.reduce(ShellNavState(adminScreen), ShellAction.CloseAdminIfOpen, testContext)
+            assertEquals(ShellScreen.Home, locked.state.screen)
+        }
+
+        listOf(
+            ShellScreen.Home,
+            ShellScreen.Menu(1),
+            ShellScreen.Dialer("701"),
+            ShellScreen.ContactsList(0, returnToMenu = false)
+        ).forEach { regularScreen ->
+            val untouched = ShellStateMachine.reduce(ShellNavState(regularScreen), ShellAction.CloseAdminIfOpen, testContext)
+            assertEquals(regularScreen, untouched.state.screen)
+        }
     }
 }

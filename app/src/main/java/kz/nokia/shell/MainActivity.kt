@@ -26,6 +26,7 @@ import kz.nokia.shell.ui.theme.NokiaShellTheme
 class MainActivity : ComponentActivity() {
 
     private lateinit var viewModel: ShellViewModel
+    private var keepAdminOpenOnNextStop = false
 
     private val roleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -92,6 +93,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Lifecycle.Event.ON_RESUME -> {
+                        keepAdminOpenOnNextStop = false
                         app.contactsRepository.refreshAsync()
                         app.callLogRepository.refreshAsync()
                         app.smsRepository.refreshAsync()
@@ -101,6 +103,9 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Lifecycle.Event.ON_STOP -> {
+                        if (!keepAdminOpenOnNextStop) {
+                            viewModel.dispatch(ShellAction.CloseAdminIfOpen, emitFeedback = false)
+                        }
                         app.releaseMonitors()
                     }
 
@@ -109,7 +114,7 @@ class MainActivity : ComponentActivity() {
             }
         )
 
-        handleDialIntent(intent)
+        handleIntent(intent)
 
         setContent {
             NokiaShellTheme {
@@ -147,7 +152,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleDialIntent(intent)
+        handleIntent(intent)
     }
 
     private fun handleAdminHostAction(app: NokiaApplication, action: AdminHostAction) {
@@ -157,9 +162,11 @@ class MainActivity : ComponentActivity() {
                     viewModel.setServiceMenuNotice("Звонилка уже назначена")
                     return
                 }
+                keepAdminOpenOnNextStop = true
                 try {
                     roleLauncher.launch(app.kioskController.buildRequestDialerRoleIntent())
                 } catch (_: ActivityNotFoundException) {
+                    keepAdminOpenOnNextStop = false
                     viewModel.setServiceMenuNotice("Откройте Настройки Android")
                 }
             }
@@ -169,12 +176,14 @@ class MainActivity : ComponentActivity() {
                     viewModel.setServiceMenuNotice("Лаунчер уже назначен")
                     return
                 }
+                keepAdminOpenOnNextStop = true
                 try {
                     roleLauncher.launch(app.kioskController.buildRequestHomeRoleIntent())
                 } catch (_: ActivityNotFoundException) {
                     try {
                         roleLauncher.launch(Intent(Settings.ACTION_HOME_SETTINGS))
                     } catch (_: ActivityNotFoundException) {
+                        keepAdminOpenOnNextStop = false
                         viewModel.setServiceMenuNotice("Откройте Настройки Android")
                     }
                 }
@@ -185,7 +194,13 @@ class MainActivity : ComponentActivity() {
                 if (missing.isEmpty()) {
                     viewModel.setServiceMenuNotice("Все права уже выданы")
                 } else {
-                    permissionsLauncher.launch(missing)
+                    keepAdminOpenOnNextStop = true
+                    try {
+                        permissionsLauncher.launch(missing)
+                    } catch (_: ActivityNotFoundException) {
+                        keepAdminOpenOnNextStop = false
+                        viewModel.setServiceMenuNotice("Откройте Настройки Android")
+                    }
                 }
             }
 
@@ -205,18 +220,24 @@ class MainActivity : ComponentActivity() {
                 if (app.kioskController.isDeviceOwner()) {
                     app.kioskController.pauseLockTaskForAdmin(this)
                 }
+                keepAdminOpenOnNextStop = true
                 try {
                     startActivity(app.kioskController.buildSystemSettingsIntent())
                 } catch (_: ActivityNotFoundException) {
+                    keepAdminOpenOnNextStop = false
                     viewModel.setServiceMenuNotice("Настройки недоступны")
                 }
             }
         }
     }
 
-    private fun handleDialIntent(intent: Intent?) {
+    private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action
+        if (action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            viewModel.dispatch(ShellAction.ReturnHome, emitFeedback = false)
+            return
+        }
         if (action == Intent.ACTION_DIAL || action == Intent.ACTION_VIEW) {
             val number = intent.data
                 ?.takeIf { it.scheme.equals("tel", ignoreCase = true) }

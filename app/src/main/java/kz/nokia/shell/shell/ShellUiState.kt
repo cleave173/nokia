@@ -131,7 +131,9 @@ sealed interface ShellScreen {
         val statusNotice: String? = null
     ) : ShellScreen
 
-    data object AdminStatusView : ShellScreen
+    data class AdminStatusView(
+        val scrollOffset: Int = 0
+    ) : ShellScreen
 
     data class AdminPinChange(
         val newPin: String = "",

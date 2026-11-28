@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -189,14 +192,21 @@ fun ServiceMenuLcdContent(
 }
 
 /**
- * Компактная сводка системных ролей, режима киоска и ключевых разрешений.
+ * Диагностическая сводка ролей, режима киоска, разрешений и политик Android 15 (с прокруткой ▲▼ и касанием).
  */
 @Composable
 fun AdminStatusLcdContent(
     status: KioskSystemStatus,
+    scrollOffset: Int,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val scrollState = rememberScrollState()
+    LaunchedEffect(scrollOffset) {
+        val target = (scrollOffset * 44).coerceIn(0, scrollState.maxValue)
+        scrollState.animateScrollTo(target)
+    }
+
     val launcherLabel = if (status.isDefaultLauncher) "ДА" else "НЕТ"
     val dialerLabel = if (status.isDefaultDialer) "ДА" else "НЕТ"
     val kioskLabel = when {
@@ -205,7 +215,16 @@ fun AdminStatusLcdContent(
         status.isInLockTaskMode -> "ВКЛ"
         else -> "ГОТОВ"
     }
-    val permRow = buildString {
+    val fsiLabel = if (status.canUseFullScreenIntent) "ОК" else "ЗАПРЕТ"
+    val alarmLabel = if (status.canScheduleExactAlarms) "ОК" else "ЗАПРЕТ"
+    val batteryLabel = if (status.isIgnoringBatteryOptimizations) "ОК" else "ОГР."
+
+    val phoneRow = buildString {
+        append("Тел:"); append(if (status.hasCallPhonePermission) "+" else "-")
+        append(" SIM:"); append(if (status.hasPhoneStatePermission) "+" else "-")
+        append(" Увед:"); append(if (status.hasNotificationsPermission) "+" else "-")
+    }
+    val dataRow = buildString {
         append("Конт:"); append(if (status.hasContactsPermission) "+" else "-")
         append(" Журн:"); append(if (status.hasCallLogPermission) "+" else "-")
         append(" SMS:"); append(if (status.hasSmsPermission) "+" else "-")
@@ -220,12 +239,11 @@ fun AdminStatusLcdContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.Center
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.Start
         ) {
             Text(
-                text = "СТАТУС СИСТЕМЫ",
+                text = "СТАТУС (ANDROID 15)",
                 color = NokiaColors.LcdInkSecondary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
@@ -233,18 +251,31 @@ fun AdminStatusLcdContent(
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            StatusSummaryLine("Лаунчер: $launcherLabel")
-            StatusSummaryLine("Звонилка: $dialerLabel")
-            StatusSummaryLine("Киоск (DO): $kioskLabel")
             Spacer(modifier = Modifier.height(4.dp))
-            StatusSummaryLine(permRow)
-            StatusSummaryLine(mediaRow)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                StatusSummaryLine("Лаунчер: $launcherLabel")
+                StatusSummaryLine("Звонилка: $dialerLabel")
+                StatusSummaryLine("Киоск (DO): $kioskLabel")
+                StatusSummaryLine("Поверх экрана: $fsiLabel")
+                StatusSummaryLine("Точн. будильн.: $alarmLabel")
+                StatusSummaryLine("Батарея (Doze): $batteryLabel")
+                Spacer(modifier = Modifier.height(2.dp))
+                StatusSummaryLine(phoneRow)
+                StatusSummaryLine(dataRow)
+                StatusSummaryLine(mediaRow)
+            }
         }
 
         LcdSoftBar(
             leftLabel = "",
             onLeftClick = null,
+            centerLabel = "▲▼",
             rightLabel = "Назад",
             onRightClick = onBackClick
         )

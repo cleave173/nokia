@@ -60,6 +60,8 @@ object ShellStateMachine {
             ShellAction.CapturePhoto -> triggerCameraCapture(state)
             ShellAction.TogglePhotoFullscreen -> togglePhotoFullscreen(state)
             is ShellAction.OpenDialerWithNumber -> openDialerWithNumber(state, action.rawNumber)
+            ShellAction.ReturnHome -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+            ShellAction.CloseAdminIfOpen -> closeAdminIfOpen(state)
         }
     }
 
@@ -148,7 +150,7 @@ object ShellStateMachine {
     ): ShellReduceResult {
         return when (val screen = state.screen) {
             ShellScreen.Home -> when {
-                symbol == '0' -> {
+                symbol == '0' || symbol == '*' -> {
                     ShellReduceResult(state.copy(screen = ShellScreen.Dialer(rawInput = "+")))
                 }
                 symbol == '#' -> {
@@ -173,7 +175,7 @@ object ShellStateMachine {
             }
 
             is ShellScreen.Dialer -> when (symbol) {
-                '0' -> {
+                '0', '*' -> {
                     if (screen.rawInput.isEmpty()) {
                         ShellReduceResult(state.copy(screen = screen.copy(rawInput = "+")))
                     } else {
@@ -208,7 +210,7 @@ object ShellStateMachine {
             is ShellScreen.ServiceMenu -> activateServiceMenuItem(state, screen.selectedIndex)
             is ShellScreen.AdminPinChange -> submitNewAdminPin(state, screen)
             is ShellScreen.UssdResult,
-            ShellScreen.AdminStatusView -> ShellReduceResult(state)
+            is ShellScreen.AdminStatusView -> ShellReduceResult(state)
         }
     }
 
@@ -271,7 +273,7 @@ object ShellStateMachine {
                 }
             }
 
-            ShellScreen.AdminStatusView -> ShellReduceResult(
+            is ShellScreen.AdminStatusView -> ShellReduceResult(
                 state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.STATUS.ordinal))
             )
 
@@ -335,7 +337,7 @@ object ShellStateMachine {
             is ShellScreen.ServiceMenu -> activateServiceMenuItem(state, screen.selectedIndex)
             is ShellScreen.AdminPinChange -> submitNewAdminPin(state, screen)
             is ShellScreen.UssdResult,
-            ShellScreen.AdminStatusView -> ShellReduceResult(state)
+            is ShellScreen.AdminStatusView -> ShellReduceResult(state)
         }
     }
 
@@ -387,6 +389,10 @@ object ShellStateMachine {
                 val nextScroll = (screen.scrollOffset - 1).coerceAtLeast(0)
                 ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = nextScroll)))
             }
+            is ShellScreen.AdminStatusView -> {
+                val nextScroll = (screen.scrollOffset - 1).coerceAtLeast(0)
+                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = nextScroll)))
+            }
             else -> ShellReduceResult(state)
         }
     }
@@ -435,6 +441,9 @@ object ShellStateMachine {
                 } ?: ShellReduceResult(state)
             }
             is ShellScreen.UssdResult -> {
+                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = screen.scrollOffset + 1)))
+            }
+            is ShellScreen.AdminStatusView -> {
                 ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = screen.scrollOffset + 1)))
             }
             else -> ShellReduceResult(state)
@@ -586,7 +595,7 @@ object ShellStateMachine {
                     backToMenuOrHome(state, NokiaMenuItem.PHOTOS, screen.returnToMenu)
                 }
             }
-            ShellScreen.AdminStatusView -> ShellReduceResult(
+            is ShellScreen.AdminStatusView -> ShellReduceResult(
                 state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.STATUS.ordinal))
             )
             is ShellScreen.AdminPinChange -> ShellReduceResult(
@@ -650,7 +659,7 @@ object ShellStateMachine {
 
         return when (item) {
             ServiceMenuItem.STATUS -> ShellReduceResult(
-                state = state.copy(screen = ShellScreen.AdminStatusView),
+                state = state.copy(screen = ShellScreen.AdminStatusView()),
                 effect = ShellEffect.RefreshAdminStatus
             )
             ServiceMenuItem.SET_DIALER -> ShellReduceResult(
@@ -679,6 +688,16 @@ object ShellStateMachine {
             ServiceMenuItem.EXIT -> ShellReduceResult(
                 state = state.copy(screen = ShellScreen.Home)
             )
+        }
+    }
+
+    private fun closeAdminIfOpen(state: ShellNavState): ShellReduceResult {
+        return when (state.screen) {
+            is ShellScreen.AdminPinPrompt,
+            is ShellScreen.ServiceMenu,
+            is ShellScreen.AdminStatusView,
+            is ShellScreen.AdminPinChange -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+            else -> ShellReduceResult(state)
         }
     }
 

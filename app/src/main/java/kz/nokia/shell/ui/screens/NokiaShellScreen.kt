@@ -181,8 +181,9 @@ fun NokiaShellScreen(
                 modifier = Modifier.weight(1f)
             )
 
-            ShellScreen.AdminStatusView -> AdminStatusLcdContent(
+            is ShellScreen.AdminStatusView -> AdminStatusLcdContent(
                 status = state.kioskStatus,
+                scrollOffset = screen.scrollOffset,
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
                 modifier = Modifier.weight(1f)
             )
