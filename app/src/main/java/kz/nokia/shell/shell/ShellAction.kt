@@ -1,0 +1,21 @@
+package kz.nokia.shell.shell
+
+/**
+ * Все пользовательские действия (как с 3D-кнопок нижней панели, так и касанием по LCD).
+ */
+sealed interface ShellAction {
+    data class PressDigit(val symbol: Char) : ShellAction
+    data class LongPressDigit(val symbol: Char) : ShellAction
+    data object PressLeftSoft : ShellAction
+    data object PressRightSoft : ShellAction
+    data object LongPressRightSoft : ShellAction
+    data object PressOk : ShellAction
+    data object PressUp : ShellAction
+    data object PressDown : ShellAction
+    data object PressLeft : ShellAction
+    data object PressRight : ShellAction
+    data object PressGreenCall : ShellAction
+    data object PressRed : ShellAction
+    data object PressSystemBack : ShellAction
+    data class TapMenuItem(val index: Int) : ShellAction
+}
