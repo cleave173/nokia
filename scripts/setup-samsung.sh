@@ -5,9 +5,11 @@ APP_ID="kz.nokia.shell"
 ADMIN_RECEIVER="$APP_ID/.kiosk.NokiaDeviceAdminReceiver"
 MAIN_ACTIVITY="$APP_ID/.MainActivity"
 DEFAULT_APK="app/build/outputs/apk/debug/app-debug.apk"
+RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
 
 MODE="setup"
 APK_PATH=""
+USE_RELEASE=false
 SERIAL=""
 
 print_usage() {
@@ -17,6 +19,7 @@ print_usage() {
 
 Опции:
   --apk <путь>      Установить указанный APK (по умолчанию: app/build/outputs/apk/debug/app-debug.apk)
+  --release         Установить release APK (app/build/outputs/apk/release/app-release.apk)
   --serial <id>     Указать ADB serial устройства (или переменная ANDROID_SERIAL)
   --kiosk           После настройки попытаться включить режим Device Owner (требует телефон без аккаунтов)
   --remove-kiosk    Попытаться снять ограничения киоска и открыть возврат стандартного лаунчера Samsung
@@ -33,6 +36,10 @@ while [[ $# -gt 0 ]]; do
       fi
       APK_PATH="$2"
       shift 2
+      ;;
+    --release)
+      USE_RELEASE=true
+      shift
       ;;
     --serial)
       if [[ $# -lt 2 ]]; then
@@ -61,6 +68,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ -n "$APK_PATH" && "$USE_RELEASE" == "true" ]]; then
+  echo "Ошибка: нельзя одновременно указать --apk и --release." >&2
+  exit 1
+fi
 
 resolve_adb() {
   if command -v adb >/dev/null 2>&1; then
@@ -95,7 +107,7 @@ adb_cmd() {
 }
 
 check_device_connection() {
-  local devices_output connected_count
+  local devices_output connected_count target_serial target_line target_state
   "$ADB_BIN" start-server >/dev/null 2>&1 || true
   devices_output="$("$ADB_BIN" devices | awk '/^List of devices attached/{found=1; next} found && NF')"
 
@@ -108,12 +120,29 @@ check_device_connection() {
     exit 1
   fi
 
-  if grep -q "unauthorized" <<<"$devices_output"; then
-    echo "Ошибка: устройство не авторизовано (unauthorized). Подтвердите запрос отладки по USB на экране телефона." >&2
-    exit 1
-  fi
+  target_serial="${SERIAL:-${ANDROID_SERIAL:-}}"
+  if [[ -n "$target_serial" ]]; then
+    target_line="$(awk -v s="$target_serial" '$1 == s {print; exit}' <<<"$devices_output")"
+    if [[ -z "$target_line" ]]; then
+      echo "Ошибка: устройство '$target_serial' не найдено в списке adb devices:" >&2
+      echo "$devices_output" >&2
+      exit 1
+    fi
+    target_state="$(awk '{print $2}' <<<"$target_line")"
+    if [[ "$target_state" == "unauthorized" ]]; then
+      echo "Ошибка: устройство '$target_serial' не авторизовано (unauthorized). Подтвердите запрос отладки по USB на экране телефона." >&2
+      exit 1
+    fi
+    if [[ "$target_state" != "device" ]]; then
+      echo "Ошибка: устройство '$target_serial' находится в состоянии '$target_state' (ожидается 'device')." >&2
+      exit 1
+    fi
+  else
+    if grep -qE '[[:space:]]unauthorized([[:space:]]|$)' <<<"$devices_output"; then
+      echo "Ошибка: устройство не авторизовано (unauthorized). Подтвердите запрос отладки по USB на экране телефона." >&2
+      exit 1
+    fi
 
-  if [[ -z "$SERIAL" && -z "${ANDROID_SERIAL:-}" ]]; then
     connected_count="$(grep -cE '[[:space:]]device$' <<<"$devices_output" || true)"
     if [[ "$connected_count" -eq 0 ]]; then
       echo "Ошибка: нет устройств в состоянии 'device':" >&2
@@ -152,8 +181,8 @@ run_remove_kiosk() {
       echo "  [OK] Активный администратор устройства снят."
     else
       echo "  [INFO] Android заблокировал прямое снятие Device Owner без флага testOnly."
-      echo "         Для временного выхода введите на телефоне *#9999# -> PIN -> '5. Киоск: Вкл/Пауза',"
-      echo "         затем выберите '6. Настройки Android'. Полное снятие Device Owner без root требует сброса."
+      echo "         Для временного выхода введите на телефоне *#9999# -> PIN -> '7. Киоск: Вкл/Пауза',"
+      echo "         затем выберите '8. Настройки Android'. Полное снятие Device Owner без root требует сброса."
     fi
   else
     echo "  [INFO] Device Owner для $APP_ID не активен."
@@ -170,12 +199,24 @@ run_setup() {
   local model android_ver sdk_int chosen_apk=""
   model="$(adb_cmd shell getprop ro.product.model | tr -d '\r')"
   android_ver="$(adb_cmd shell getprop ro.build.version.release | tr -d '\r')"
-  sdk_int="$(adb_cmd shell getprop ro.build.version.sdk | tr -d '\r')"
+  sdk_int="$(adb_cmd shell getprop ro.build.version.sdk | tr -d '\r[:space:]')"
+
+  if ! [[ "$sdk_int" =~ ^[0-9]+$ ]]; then
+    echo "Ошибка: не удалось определить целочисленный API level устройства (получено: '${sdk_int:-пусто}')." >&2
+    exit 1
+  fi
 
   echo "Подключено устройство: $model (Android $android_ver, API $sdk_int)"
 
   if [[ -n "$APK_PATH" ]]; then
     chosen_apk="$APK_PATH"
+  elif [[ "$USE_RELEASE" == "true" ]]; then
+    if [[ ! -f "$RELEASE_APK" ]]; then
+      echo "Ошибка: release APK не найден по пути: $RELEASE_APK" >&2
+      echo "Сначала соберите release-версию (./gradlew assembleRelease)." >&2
+      exit 1
+    fi
+    chosen_apk="$RELEASE_APK"
   elif [[ -f "$DEFAULT_APK" ]]; then
     chosen_apk="$DEFAULT_APK"
   fi
@@ -193,7 +234,7 @@ run_setup() {
       echo "APK не указан, используем уже установленный пакет $APP_ID."
     else
       echo "Ошибка: не найден APK ($DEFAULT_APK) и пакет $APP_ID не установлен на устройстве." >&2
-      echo "Сначала соберите проект (./gradlew assembleDebug) или передайте --apk <путь>." >&2
+      echo "Сначала соберите проект (./gradlew assembleDebug или ./gradlew assembleRelease) или передайте --apk <путь>." >&2
       exit 1
     fi
   fi
@@ -214,6 +255,9 @@ run_setup() {
     grant_permission_safe "$perm"
   done
 
+  if [[ "$sdk_int" -le 28 ]]; then
+    grant_permission_safe "android.permission.WRITE_EXTERNAL_STORAGE"
+  fi
   if [[ "$sdk_int" -le 32 ]]; then
     grant_permission_safe "android.permission.READ_EXTERNAL_STORAGE"
   fi
@@ -274,7 +318,7 @@ run_setup() {
   echo "Настройка завершена."
   echo "Секретный код администратора: *#9999# (PIN по умолчанию: 0000)."
   echo "Если One UI не переключил роль Звонилки или Главного экрана автоматически,"
-  echo "наберите *#9999# и выберите пункты 2 ('Назначить звонилкой') и 3 ('Назначить главным экраном')."
+  echo "наберите *#9999# и выберите пункты 4 ('Назначить звонилкой') и 5 ('Назначить главным экраном')."
 }
 
 check_device_connection
