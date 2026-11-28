@@ -2,9 +2,7 @@ package kz.nokia.shell
 
 import android.graphics.Color
 import android.media.AudioManager
-import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -19,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kz.nokia.shell.telecom.CallPhase
 import kz.nokia.shell.telecom.ProximityWakeLockController
 import kz.nokia.shell.ui.components.NokiaHardwareFrame
+import kz.nokia.shell.ui.configureLockScreenWindow
 import kz.nokia.shell.ui.screens.ActiveCallLcdContent
 import kz.nokia.shell.ui.screens.IncomingCallLcdContent
 import kz.nokia.shell.ui.theme.NokiaShellTheme
@@ -46,7 +45,10 @@ class CallActivity : ComponentActivity() {
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 when (event) {
-                    Lifecycle.Event.ON_START -> app.retainMonitors()
+                    Lifecycle.Event.ON_START -> {
+                        app.retainMonitors()
+                        proximityController.updateForCall(app.callStateRepository.activeCall.value)
+                    }
                     Lifecycle.Event.ON_STOP -> {
                         proximityController.release()
                         app.releaseMonitors()
@@ -152,20 +154,5 @@ class CallActivity : ComponentActivity() {
     override fun onDestroy() {
         proximityController.release()
         super.onDestroy()
-    }
-
-    @Suppress("DEPRECATION")
-    private fun configureLockScreenWindow() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-            )
-        }
     }
 }

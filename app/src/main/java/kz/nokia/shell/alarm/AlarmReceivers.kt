@@ -38,15 +38,7 @@ class AlarmNotificationHelper(context: Context) {
         notificationManager?.createNotificationChannel(channel)
     }
 
-    fun showAlarmNotification(hour: Int, minute: Int) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                appContext,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return
-        }
-
+    fun buildAlarmNotification(hour: Int, minute: Int): Notification {
         ensureChannel()
 
         val ringIntent = Intent(appContext, AlarmRingActivity::class.java).apply {
@@ -63,7 +55,17 @@ class AlarmNotificationHelper(context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(appContext, CHANNEL_ID)
+        val dismissIntent = Intent(appContext, AlarmRingingService::class.java).apply {
+            action = AlarmRingingService.ACTION_DISMISS
+        }
+        val dismissPendingIntent = PendingIntent.getService(
+            appContext,
+            REQUEST_CODE_DISMISS,
+            dismissIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_handset_call)
             .setContentTitle("Будильник")
             .setContentText(AlarmTimeCalculator.formatAlarmTime(hour, minute))
@@ -72,10 +74,23 @@ class AlarmNotificationHelper(context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
             .setContentIntent(fullScreenPendingIntent)
             .setFullScreenIntent(fullScreenPendingIntent, true)
+            .addAction(0, "Выключить", dismissPendingIntent)
             .build()
+    }
 
+    fun showAlarmNotification(hour: Int, minute: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val notification = buildAlarmNotification(hour, minute)
         try {
             notificationManager?.notify(NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
@@ -91,6 +106,7 @@ class AlarmNotificationHelper(context: Context) {
         const val CHANNEL_ID = "nokia_alarm_ring"
         const val NOTIFICATION_ID = 3003
         private const val REQUEST_CODE_FULL_SCREEN = 3004
+        private const val REQUEST_CODE_DISMISS = 3005
     }
 }
 
@@ -101,7 +117,11 @@ class AlarmReceiver : BroadcastReceiver() {
         if (!config.enabled) return
 
         AndroidAlarmScheduler(context).scheduleNext(config)
-        AlarmNotificationHelper(context).showAlarmNotification(config.hour, config.minute)
+        try {
+            AlarmRingingService.start(context, config.hour, config.minute)
+        } catch (_: RuntimeException) {
+            AlarmNotificationHelper(context).showAlarmNotification(config.hour, config.minute)
+        }
 
         val ringIntent = Intent(context, AlarmRingActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or

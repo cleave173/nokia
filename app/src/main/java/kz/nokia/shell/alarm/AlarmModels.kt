@@ -1,5 +1,9 @@
 package kz.nokia.shell.alarm
 
+import android.view.KeyEvent
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -56,4 +60,31 @@ object AlarmTimeCalculator {
 
     fun stepMinute(minute: Int, deltaStepsOfFive: Int): Int =
         ((minute + deltaStepsOfFive * 5) % 60 + 60) % 60
+}
+
+/**
+ * Правила работы активного сигнала будильника: авто-отключение, приоритет звонков и аппаратные клавиши.
+ */
+object AlarmRingingPolicy {
+    const val AUTO_STOP_TIMEOUT_MS = 5 * 60 * 1000L
+    const val WAKE_LOCK_TIMEOUT_MS = AUTO_STOP_TIMEOUT_MS + 10_000L
+
+    fun shouldSilenceForCall(hasActiveOrIncomingCall: Boolean): Boolean = hasActiveOrIncomingCall
+
+    fun isDismissVolumeKey(keyCode: Int): Boolean =
+        keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+}
+
+/**
+ * Общее состояние звучания будильника для синхронизации `AlarmRingingService` и `AlarmRingActivity`.
+ */
+object AlarmRingingState {
+    private val _isRinging = MutableStateFlow(false)
+    val isRinging: StateFlow<Boolean> = _isRinging.asStateFlow()
+
+    fun setRinging(ringing: Boolean) {
+        _isRinging.value = ringing
+    }
 }
