@@ -1,6 +1,9 @@
 package kz.nokia.shell
 
 import android.app.Application
+import kz.nokia.shell.alarm.AlarmNotificationHelper
+import kz.nokia.shell.alarm.AndroidAlarmScheduler
+import kz.nokia.shell.alarm.SharedPreferencesAlarmStore
 import kz.nokia.shell.data.AndroidCallLogRepository
 import kz.nokia.shell.data.AndroidContactsRepository
 import kz.nokia.shell.data.AndroidRingerModeController
@@ -44,6 +47,10 @@ class NokiaApplication : Application() {
         private set
     lateinit var flashlightController: AndroidFlashlightController
         private set
+    lateinit var alarmStore: SharedPreferencesAlarmStore
+        private set
+    lateinit var alarmScheduler: AndroidAlarmScheduler
+        private set
 
     lateinit var callStateRepository: CallStateRepository
         private set
@@ -70,6 +77,9 @@ class NokiaApplication : Application() {
         speedDialStore = SharedPreferencesSpeedDialStore(this)
         ringerModeController = AndroidRingerModeController(this)
         flashlightController = AndroidFlashlightController(this)
+        alarmStore = SharedPreferencesAlarmStore(this)
+        alarmScheduler = AndroidAlarmScheduler(this)
+        AlarmNotificationHelper(this).ensureChannel()
 
         callStateRepository = CallStateRepository()
         callNotificationHelper = CallNotificationHelper(this).apply {
