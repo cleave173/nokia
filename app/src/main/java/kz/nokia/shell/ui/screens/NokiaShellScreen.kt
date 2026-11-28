@@ -163,8 +163,35 @@ fun NokiaShellScreen(
                 modifier = Modifier.weight(1f)
             )
 
-            ShellScreen.ServiceMenu -> ServiceMenuLcdContent(
+            is ShellScreen.AdminPinPrompt -> AdminPinPromptLcdContent(
+                screen = screen,
+                onLoginClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
+                onBackspaceClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                onClearExitLongClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.LongPressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
+            is ShellScreen.ServiceMenu -> ServiceMenuLcdContent(
+                screen = screen,
+                onPickItem = { idx ->
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.TapServiceMenuItem(idx))
+                },
+                onSelectClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
+            ShellScreen.AdminStatusView -> AdminStatusLcdContent(
+                status = state.kioskStatus,
+                onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                modifier = Modifier.weight(1f)
+            )
+
+            is ShellScreen.AdminPinChange -> AdminPinChangeLcdContent(
+                screen = screen,
+                onSaveClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
+                onBackspaceClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+                onCancelLongClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.LongPressRightSoft) },
                 modifier = Modifier.weight(1f)
             )
         }

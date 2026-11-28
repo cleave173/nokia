@@ -6,6 +6,7 @@ import kz.nokia.shell.data.ContactsLoadState
 import kz.nokia.shell.data.PhotosLoadState
 import kz.nokia.shell.data.SmsLoadState
 import kz.nokia.shell.data.SpeedDialEntry
+import kz.nokia.shell.kiosk.KioskSystemStatus
 import kz.nokia.shell.phone.KazakhstanPhoneUtils
 import kz.nokia.shell.system.BatteryState
 import kz.nokia.shell.system.ClockState
@@ -25,6 +26,23 @@ enum class NokiaMenuItem(
     ALARM(5, "Будильник"),
     CAMERA(6, "Камера"),
     PHOTOS(7, "Фотографии")
+}
+
+/**
+ * Пункты скрытого сервисного меню администратора (`*#9999#`).
+ */
+enum class ServiceMenuItem(
+    val number: Int,
+    val title: String
+) {
+    STATUS(1, "Статус ролей и прав"),
+    SET_DIALER(2, "Назначить звонилкой"),
+    SET_HOME(3, "Назначить главным экраном"),
+    REQUEST_PERMISSIONS(4, "Запросить разрешения"),
+    TOGGLE_KIOSK(5, "Киоск: Вкл/Пауза"),
+    ANDROID_SETTINGS(6, "Настройки Android"),
+    CHANGE_PIN(7, "Сменить PIN"),
+    EXIT(8, "Выход на главный экран")
 }
 
 sealed interface ShellScreen {
@@ -103,7 +121,22 @@ sealed interface ShellScreen {
         val scrollOffset: Int = 0
     ) : ShellScreen
 
-    data object ServiceMenu : ShellScreen
+    data class AdminPinPrompt(
+        val enteredPin: String = "",
+        val errorMessage: String? = null
+    ) : ShellScreen
+
+    data class ServiceMenu(
+        val selectedIndex: Int = 0,
+        val statusNotice: String? = null
+    ) : ShellScreen
+
+    data object AdminStatusView : ShellScreen
+
+    data class AdminPinChange(
+        val newPin: String = "",
+        val errorMessage: String? = null
+    ) : ShellScreen
 }
 
 sealed interface ShellEffect {
@@ -119,6 +152,21 @@ sealed interface ShellEffect {
     data class AdjustAlarmMinute(val deltaSteps: Int) : ShellEffect
     data object CaptureCameraPhoto : ShellEffect
     data object RefreshData : ShellEffect
+    data object RefreshAdminStatus : ShellEffect
+    data object RequestDialerRole : ShellEffect
+    data object RequestHomeRole : ShellEffect
+    data object RequestRuntimePermissions : ShellEffect
+    data object ToggleKioskMode : ShellEffect
+    data object OpenAndroidSettings : ShellEffect
+    data class SaveAdminPin(val newPin: String) : ShellEffect
+}
+
+sealed interface AdminHostAction {
+    data object RequestDialerRole : AdminHostAction
+    data object RequestHomeRole : AdminHostAction
+    data object RequestRuntimePermissions : AdminHostAction
+    data object ToggleKioskMode : AdminHostAction
+    data object OpenAndroidSettings : AdminHostAction
 }
 
 data class ShellNavState(
@@ -139,6 +187,7 @@ data class ShellUiState(
     val smsState: SmsLoadState = SmsLoadState.Loading,
     val photosState: PhotosLoadState = PhotosLoadState.Loading,
     val alarmConfig: AlarmConfig = AlarmConfig(),
+    val kioskStatus: KioskSystemStatus = KioskSystemStatus(),
     val speedDialAssignments: Map<Char, SpeedDialEntry> = emptyMap(),
     val cameraCaptureTrigger: Int = 0
 )

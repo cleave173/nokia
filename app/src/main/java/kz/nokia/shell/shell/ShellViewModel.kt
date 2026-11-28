@@ -3,9 +3,12 @@ package kz.nokia.shell.shell
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -22,6 +25,10 @@ import kz.nokia.shell.data.RingerModeController
 import kz.nokia.shell.data.SmsLoadState
 import kz.nokia.shell.data.SpeedDialEntry
 import kz.nokia.shell.data.SpeedDialStore
+import kz.nokia.shell.kiosk.AdminPinStore
+import kz.nokia.shell.kiosk.InMemoryAdminPinStore
+import kz.nokia.shell.kiosk.KioskController
+import kz.nokia.shell.kiosk.KioskSystemStatus
 import kz.nokia.shell.system.BatteryState
 import kz.nokia.shell.system.ClockState
 import kz.nokia.shell.system.FlashlightController
@@ -59,6 +66,7 @@ private data class HardwareSnapshot(
 
 private data class UtilitySnapshot(
     val alarmConfig: AlarmConfig,
+    val kioskStatus: KioskSystemStatus,
     val cameraCaptureTrigger: Int
 )
 
@@ -75,6 +83,8 @@ class ShellViewModel(
     private val flashlightController: FlashlightController = FlashlightController.NoOp,
     private val alarmStore: AlarmStore = InMemoryAlarmStore(),
     private val alarmScheduler: AlarmScheduler = AlarmScheduler.NoOp,
+    private val adminPinStore: AdminPinStore = InMemoryAdminPinStore(),
+    private val kioskController: KioskController = KioskController.NoOp,
     private val callExecutor: CallExecutor = CallExecutor { false },
     private val ussdExecutor: UssdExecutor = UssdExecutor { _, _ -> },
     private val dataRefresher: DataRefresher = DataRefresher {},
@@ -86,6 +96,9 @@ class ShellViewModel(
         ShellNavState(isSilentMode = ringerModeController.isSystemSilent())
     )
     private val cameraCaptureTrigger = MutableStateFlow(0)
+
+    private val _adminHostActions = MutableSharedFlow<AdminHostAction>(extraBufferCapacity = 8)
+    val adminHostActions: SharedFlow<AdminHostAction> = _adminHostActions.asSharedFlow()
 
     private val dataSnapshotFlow = combine(
         contactsFlow,
@@ -121,10 +134,12 @@ class ShellViewModel(
 
     private val utilitySnapshotFlow = combine(
         alarmStore.config,
+        kioskController.status,
         cameraCaptureTrigger
-    ) { alarm, captureTrigger ->
+    ) { alarm, kioskStatus, captureTrigger ->
         UtilitySnapshot(
             alarmConfig = alarm,
+            kioskStatus = kioskStatus,
             cameraCaptureTrigger = captureTrigger
         )
     }
@@ -149,6 +164,7 @@ class ShellViewModel(
             smsState = data.sms,
             photosState = data.photos,
             alarmConfig = util.alarmConfig,
+            kioskStatus = util.kioskStatus,
             speedDialAssignments = data.speedDial,
             cameraCaptureTrigger = util.cameraCaptureTrigger
         )
@@ -167,6 +183,7 @@ class ShellViewModel(
             smsState = smsFlow.value,
             photosState = photosFlow.value,
             alarmConfig = alarmStore.config.value,
+            kioskStatus = kioskController.status.value,
             speedDialAssignments = speedDialStore.assignments.value
         )
     )
@@ -211,6 +228,17 @@ class ShellViewModel(
         photosRefresher.refresh()
     }
 
+    fun setServiceMenuNotice(notice: String) {
+        navState.update { current ->
+            val screen = current.screen
+            if (screen is ShellScreen.ServiceMenu) {
+                current.copy(screen = screen.copy(statusNotice = notice))
+            } else {
+                current
+            }
+        }
+    }
+
     private fun buildReduceContext(): ShellReduceContext {
         val contacts = (contactsFlow.value as? ContactsLoadState.Loaded)?.contacts.orEmpty()
         val callLog = (callLogFlow.value as? CallLogLoadState.Loaded)?.entries.orEmpty()
@@ -228,7 +256,8 @@ class ShellViewModel(
                 val item = sms.getOrNull(idx)
                 if (item != null && item.isNumericSender) item.rawAddress else null
             },
-            speedDialPhoneForDigit = { digit -> speedDialStore.getEntry(digit)?.phone }
+            speedDialPhoneForDigit = { digit -> speedDialStore.getEntry(digit)?.phone },
+            verifyAdminPin = { candidate -> adminPinStore.verify(candidate) }
         )
     }
 
@@ -317,6 +346,32 @@ class ShellViewModel(
             }
 
             ShellEffect.RefreshData -> dataRefresher.refresh()
+
+            ShellEffect.RefreshAdminStatus -> kioskController.refreshStatus()
+
+            ShellEffect.RequestDialerRole -> {
+                _adminHostActions.tryEmit(AdminHostAction.RequestDialerRole)
+            }
+
+            ShellEffect.RequestHomeRole -> {
+                _adminHostActions.tryEmit(AdminHostAction.RequestHomeRole)
+            }
+
+            ShellEffect.RequestRuntimePermissions -> {
+                _adminHostActions.tryEmit(AdminHostAction.RequestRuntimePermissions)
+            }
+
+            ShellEffect.ToggleKioskMode -> {
+                _adminHostActions.tryEmit(AdminHostAction.ToggleKioskMode)
+            }
+
+            ShellEffect.OpenAndroidSettings -> {
+                _adminHostActions.tryEmit(AdminHostAction.OpenAndroidSettings)
+            }
+
+            is ShellEffect.SaveAdminPin -> {
+                adminPinStore.updatePin(effect.newPin)
+            }
         }
     }
 
@@ -364,6 +419,8 @@ class ShellViewModel(
         private val flashlightController: FlashlightController,
         private val alarmStore: AlarmStore,
         private val alarmScheduler: AlarmScheduler,
+        private val adminPinStore: AdminPinStore,
+        private val kioskController: KioskController,
         private val callExecutor: CallExecutor,
         private val ussdExecutor: UssdExecutor,
         private val dataRefresher: DataRefresher,
@@ -385,6 +442,8 @@ class ShellViewModel(
                 flashlightController = flashlightController,
                 alarmStore = alarmStore,
                 alarmScheduler = alarmScheduler,
+                adminPinStore = adminPinStore,
+                kioskController = kioskController,
                 callExecutor = callExecutor,
                 ussdExecutor = ussdExecutor,
                 dataRefresher = dataRefresher,

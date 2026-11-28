@@ -1,8 +1,11 @@
 package kz.nokia.shell.shell
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -20,6 +23,9 @@ import kz.nokia.shell.data.PhotosLoadState
 import kz.nokia.shell.data.RingerModeController
 import kz.nokia.shell.data.SmsItem
 import kz.nokia.shell.data.SmsLoadState
+import kz.nokia.shell.kiosk.InMemoryAdminPinStore
+import kz.nokia.shell.kiosk.KioskController
+import kz.nokia.shell.kiosk.KioskSystemStatus
 import kz.nokia.shell.system.BatteryState
 import kz.nokia.shell.system.ClockState
 import kz.nokia.shell.system.FlashlightController
@@ -157,5 +163,92 @@ class ShellViewModelTest {
         val ussdScreen = viewModel.uiState.value.screen as ShellScreen.UssdResult
         assertFalse(ussdScreen.isLoading)
         assertEquals("Баланс: 1500 тг", ussdScreen.message)
+    }
+
+    @Test
+    fun `admin code requires PIN, emits host actions, and persists PIN update`() {
+        val battery = MutableStateFlow(BatteryState(percent = 95, isCharging = false))
+        val network = MutableStateFlow(NetworkState(operatorName = "Kcell", signalBars = 3, hasSim = true))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "15:00", dateFormatted = "Сб, 28.11.2026"))
+        val pinStore = InMemoryAdminPinStore("0000")
+        val statusFlow = MutableStateFlow(KioskSystemStatus(isDefaultDialer = false, isDefaultLauncher = false))
+        var refreshCount = 0
+        val kioskController = object : KioskController by KioskController.NoOp {
+            override val status = statusFlow
+            override fun refreshStatus() {
+                refreshCount += 1
+            }
+
+            override fun isInLockTaskMode(): Boolean = statusFlow.value.isInLockTaskMode
+        }
+
+        val viewModel = ShellViewModel(
+            batteryFlow = battery,
+            networkFlow = network,
+            clockFlow = clock,
+            adminPinStore = pinStore,
+            kioskController = kioskController
+        )
+
+        val collectorScope = CoroutineScope(testDispatcher)
+        val emittedActions = mutableListOf<AdminHostAction>()
+        collectorScope.launch {
+            viewModel.adminHostActions.collect { emittedActions += it }
+        }
+
+        // Open admin PIN prompt with *#9999#
+        "*#9999#".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
+        assertEquals(ShellScreen.AdminPinPrompt(), viewModel.uiState.value.screen)
+
+        // Default PIN 0000 enters ServiceMenu and refreshes kiosk status
+        "0000".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), viewModel.uiState.value.screen)
+        assertEquals(1, refreshCount)
+
+        // Trigger Dialer, Home, and Settings host actions
+        viewModel.dispatch(ShellAction.PressDigit('2'))
+        viewModel.dispatch(ShellAction.PressDigit('3'))
+        viewModel.dispatch(ShellAction.PressDigit('6'))
+        assertEquals(
+            listOf(
+                AdminHostAction.RequestDialerRole,
+                AdminHostAction.RequestHomeRole,
+                AdminHostAction.OpenAndroidSettings
+            ),
+            emittedActions
+        )
+
+        // Change PIN to 2580
+        viewModel.dispatch(ShellAction.PressDigit('7'))
+        assertEquals(ShellScreen.AdminPinChange(), viewModel.uiState.value.screen)
+        "2580".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals("2580", pinStore.getPin())
+        assertEquals(
+            ShellScreen.ServiceMenu(
+                selectedIndex = ServiceMenuItem.CHANGE_PIN.ordinal,
+                statusNotice = "PIN обновлён"
+            ),
+            viewModel.uiState.value.screen
+        )
+
+        // Exit to Home and verify old PIN is rejected while new PIN 2580 unlocks
+        viewModel.dispatch(ShellAction.PressDigit('8'))
+        assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
+
+        "*#9999#".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
+        "0000".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals(
+            ShellScreen.AdminPinPrompt(enteredPin = "", errorMessage = "Неверный PIN"),
+            viewModel.uiState.value.screen
+        )
+
+        "2580".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), viewModel.uiState.value.screen)
+
+        collectorScope.cancel()
     }
 }

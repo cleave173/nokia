@@ -247,6 +247,99 @@ class ShellStateMachineTest {
             ShellAction.PressDigit('9'),
             ShellAction.PressDigit('#')
         )
-        assertEquals(ShellScreen.ServiceMenu, admin.state.screen)
+        assertEquals(ShellScreen.AdminPinPrompt(), admin.state.screen)
+
+        // Wrong PIN clears input and reports error without entering ServiceMenu
+        val wrongPin = dispatchAll(
+            ShellAction.PressDigit('1'),
+            ShellAction.PressDigit('2'),
+            ShellAction.PressDigit('3'),
+            ShellAction.PressDigit('4'),
+            ShellAction.PressOk,
+            initial = admin.state
+        )
+        assertEquals(
+            ShellScreen.AdminPinPrompt(enteredPin = "", errorMessage = "Неверный PIN"),
+            wrongPin.state.screen
+        )
+
+        // Correct PIN (0000) opens ServiceMenu and requests status refresh
+        val rightPin = dispatchAll(
+            ShellAction.PressDigit('0'),
+            ShellAction.PressDigit('0'),
+            ShellAction.PressDigit('0'),
+            ShellAction.PressDigit('0'),
+            ShellAction.PressOk,
+            initial = wrongPin.state
+        )
+        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), rightPin.state.screen)
+        assertEquals(ShellEffect.RefreshAdminStatus, rightPin.effect)
+
+        // Circular navigation across all 8 ServiceMenu items
+        val upWrapped = ShellStateMachine.reduce(rightPin.state, ShellAction.PressUp, testContext)
+        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 7), upWrapped.state.screen)
+        val downWrapped = ShellStateMachine.reduce(upWrapped.state, ShellAction.PressDown, testContext)
+        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), downWrapped.state.screen)
+
+        // Item 1 (Status view) -> Back to ServiceMenu
+        val statusView = ShellStateMachine.reduce(downWrapped.state, ShellAction.PressOk, testContext)
+        assertEquals(ShellScreen.AdminStatusView, statusView.state.screen)
+        assertEquals(ShellEffect.RefreshAdminStatus, statusView.effect)
+        val backFromStatus = ShellStateMachine.reduce(statusView.state, ShellAction.PressRightSoft, testContext)
+        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), backFromStatus.state.screen)
+
+        // Digit shortcuts 2..6 emit expected host effects
+        assertEquals(
+            ShellEffect.RequestDialerRole,
+            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('2'), testContext).effect
+        )
+        assertEquals(
+            ShellEffect.RequestHomeRole,
+            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('3'), testContext).effect
+        )
+        assertEquals(
+            ShellEffect.RequestRuntimePermissions,
+            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('4'), testContext).effect
+        )
+        assertEquals(
+            ShellEffect.ToggleKioskMode,
+            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('5'), testContext).effect
+        )
+        assertEquals(
+            ShellEffect.OpenAndroidSettings,
+            ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('6'), testContext).effect
+        )
+
+        // Item 7 -> AdminPinChange -> short PIN error -> valid 4-digit PIN saves and sets notice
+        val changePinScreen = ShellStateMachine.reduce(backFromStatus.state, ShellAction.PressDigit('7'), testContext)
+        assertEquals(ShellScreen.AdminPinChange(), changePinScreen.state.screen)
+        val shortPinError = dispatchAll(
+            ShellAction.PressDigit('1'),
+            ShellAction.PressDigit('2'),
+            ShellAction.PressOk,
+            initial = changePinScreen.state
+        )
+        assertEquals(
+            ShellScreen.AdminPinChange(newPin = "12", errorMessage = "Введите 4 цифры"),
+            shortPinError.state.screen
+        )
+        val savedPin = dispatchAll(
+            ShellAction.PressDigit('3'),
+            ShellAction.PressDigit('4'),
+            ShellAction.PressLeftSoft,
+            initial = shortPinError.state
+        )
+        assertEquals(
+            ShellScreen.ServiceMenu(
+                selectedIndex = ServiceMenuItem.CHANGE_PIN.ordinal,
+                statusNotice = "PIN обновлён"
+            ),
+            savedPin.state.screen
+        )
+        assertEquals(ShellEffect.SaveAdminPin("1234"), savedPin.effect)
+
+        // Item 8 (or Red) exits cleanly back to Home
+        val exitHome = ShellStateMachine.reduce(savedPin.state, ShellAction.PressDigit('8'), testContext)
+        assertEquals(ShellScreen.Home, exitHome.state.screen)
     }
 }

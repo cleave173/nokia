@@ -11,6 +11,8 @@ import kz.nokia.shell.data.AndroidRingerModeController
 import kz.nokia.shell.data.AndroidSmsRepository
 import kz.nokia.shell.data.SharedPreferencesSpeedDialStore
 import kz.nokia.shell.data.SmsBroadcastReceiver
+import kz.nokia.shell.kiosk.AndroidKioskController
+import kz.nokia.shell.kiosk.SharedPreferencesAdminPinStore
 import kz.nokia.shell.system.AndroidBatteryMonitor
 import kz.nokia.shell.system.AndroidClockMonitor
 import kz.nokia.shell.system.AndroidFlashlightController
@@ -54,6 +56,10 @@ class NokiaApplication : Application() {
         private set
     lateinit var alarmScheduler: AndroidAlarmScheduler
         private set
+    lateinit var adminPinStore: SharedPreferencesAdminPinStore
+        private set
+    lateinit var kioskController: AndroidKioskController
+        private set
 
     lateinit var callStateRepository: CallStateRepository
         private set
@@ -84,6 +90,8 @@ class NokiaApplication : Application() {
         alarmStore = SharedPreferencesAlarmStore(this)
         alarmScheduler = AndroidAlarmScheduler(this)
         AlarmNotificationHelper(this).ensureChannel()
+        adminPinStore = SharedPreferencesAdminPinStore(this)
+        kioskController = AndroidKioskController(this)
 
         callStateRepository = CallStateRepository()
         callNotificationHelper = CallNotificationHelper(this).apply {

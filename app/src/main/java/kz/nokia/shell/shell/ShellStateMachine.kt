@@ -1,6 +1,7 @@
 package kz.nokia.shell.shell
 
 import kz.nokia.shell.data.SpeedDialStore
+import kz.nokia.shell.kiosk.AdminPinValidator
 import kz.nokia.shell.phone.KazakhstanPhoneUtils
 
 data class ShellReduceContext(
@@ -11,7 +12,8 @@ data class ShellReduceContext(
     val contactPhoneAt: (Int) -> String? = { null },
     val callLogNumberAt: (Int) -> String? = { null },
     val smsSenderPhoneAt: (Int) -> String? = { null },
-    val speedDialPhoneForDigit: (Char) -> String? = { null }
+    val speedDialPhoneForDigit: (Char) -> String? = { null },
+    val verifyAdminPin: (String) -> Boolean = { it == AdminPinValidator.DEFAULT_PIN }
 )
 
 data class ShellReduceResult(
@@ -20,7 +22,7 @@ data class ShellReduceResult(
 )
 
 /**
- * Чистый конечный автомат навигации оболочки Nokia (Этап 3).
+ * Чистый конечный автомат навигации оболочки Nokia (Этап 4).
  */
 object ShellStateMachine {
 
@@ -54,6 +56,7 @@ object ShellStateMachine {
             is ShellAction.OpenContactDetail -> openContactDetail(state, action.index, context)
             is ShellAction.TapCallLogEntry -> callLogEntryAt(state, action.index, context)
             is ShellAction.TapSmsItem -> openMessageDetail(state, action.index, context)
+            is ShellAction.TapServiceMenuItem -> activateServiceMenuItem(state, action.index)
             ShellAction.CapturePhoto -> triggerCameraCapture(state)
             ShellAction.TogglePhotoFullscreen -> togglePhotoFullscreen(state)
             is ShellAction.OpenDialerWithNumber -> openDialerWithNumber(state, action.rawNumber)
@@ -71,7 +74,7 @@ object ShellStateMachine {
                 if (screen.rawInput.length >= MAX_DIAL_LENGTH) return ShellReduceResult(state)
                 val nextInput = screen.rawInput + symbol
                 if (KazakhstanPhoneUtils.isAdminCode(nextInput)) {
-                    ShellReduceResult(state.copy(screen = ShellScreen.ServiceMenu))
+                    ShellReduceResult(state.copy(screen = ShellScreen.AdminPinPrompt()))
                 } else {
                     ShellReduceResult(state.copy(screen = screen.copy(rawInput = nextInput)))
                 }
@@ -90,6 +93,44 @@ object ShellStateMachine {
                     ShellReduceResult(
                         state = state,
                         effect = ShellEffect.ToggleOrAssignSpeedDial(symbol, screen.contactIndex)
+                    )
+                } else {
+                    ShellReduceResult(state)
+                }
+            }
+
+            is ShellScreen.AdminPinPrompt -> {
+                if (symbol in '0'..'9' && screen.enteredPin.length < AdminPinValidator.PIN_LENGTH) {
+                    ShellReduceResult(
+                        state.copy(
+                            screen = screen.copy(
+                                enteredPin = screen.enteredPin + symbol,
+                                errorMessage = null
+                            )
+                        )
+                    )
+                } else {
+                    ShellReduceResult(state)
+                }
+            }
+
+            is ShellScreen.ServiceMenu -> {
+                if (symbol in '1'..'8') {
+                    activateServiceMenuItem(state, symbol - '1')
+                } else {
+                    ShellReduceResult(state)
+                }
+            }
+
+            is ShellScreen.AdminPinChange -> {
+                if (symbol in '0'..'9' && screen.newPin.length < AdminPinValidator.PIN_LENGTH) {
+                    ShellReduceResult(
+                        state.copy(
+                            screen = screen.copy(
+                                newPin = screen.newPin + symbol,
+                                errorMessage = null
+                            )
+                        )
                     )
                 } else {
                     ShellReduceResult(state)
@@ -163,8 +204,11 @@ object ShellStateMachine {
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
             is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
             is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
+            is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
+            is ShellScreen.ServiceMenu -> activateServiceMenuItem(state, screen.selectedIndex)
+            is ShellScreen.AdminPinChange -> submitNewAdminPin(state, screen)
             is ShellScreen.UssdResult,
-            ShellScreen.ServiceMenu -> ShellReduceResult(state)
+            ShellScreen.AdminStatusView -> ShellReduceResult(state)
         }
     }
 
@@ -212,15 +256,57 @@ object ShellStateMachine {
                 }
             }
 
+            is ShellScreen.AdminPinPrompt -> {
+                if (screen.enteredPin.isEmpty()) {
+                    ShellReduceResult(state.copy(screen = ShellScreen.Home))
+                } else {
+                    ShellReduceResult(
+                        state.copy(
+                            screen = screen.copy(
+                                enteredPin = screen.enteredPin.dropLast(1),
+                                errorMessage = null
+                            )
+                        )
+                    )
+                }
+            }
+
+            ShellScreen.AdminStatusView -> ShellReduceResult(
+                state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.STATUS.ordinal))
+            )
+
+            is ShellScreen.AdminPinChange -> {
+                if (screen.newPin.isEmpty()) {
+                    ShellReduceResult(
+                        state.copy(
+                            screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.CHANGE_PIN.ordinal)
+                        )
+                    )
+                } else {
+                    ShellReduceResult(
+                        state.copy(
+                            screen = screen.copy(
+                                newPin = screen.newPin.dropLast(1),
+                                errorMessage = null
+                            )
+                        )
+                    )
+                }
+            }
+
             is ShellScreen.Menu,
             is ShellScreen.UssdResult,
-            ShellScreen.ServiceMenu -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+            is ShellScreen.ServiceMenu -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
         }
     }
 
     private fun handleLongRightSoft(state: ShellNavState): ShellReduceResult {
         return when (state.screen) {
-            is ShellScreen.Dialer -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+            is ShellScreen.Dialer,
+            is ShellScreen.AdminPinPrompt -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+            is ShellScreen.AdminPinChange -> ShellReduceResult(
+                state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.CHANGE_PIN.ordinal))
+            )
             else -> handleRightSoft(state)
         }
     }
@@ -245,8 +331,11 @@ object ShellStateMachine {
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
             is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
             is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
+            is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
+            is ShellScreen.ServiceMenu -> activateServiceMenuItem(state, screen.selectedIndex)
+            is ShellScreen.AdminPinChange -> submitNewAdminPin(state, screen)
             is ShellScreen.UssdResult,
-            ShellScreen.ServiceMenu -> ShellReduceResult(state)
+            ShellScreen.AdminStatusView -> ShellReduceResult(state)
         }
     }
 
@@ -263,6 +352,11 @@ object ShellStateMachine {
             is ShellScreen.Menu -> {
                 val next = (screen.selectedIndex - 1 + menuCount) % menuCount
                 ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
+            }
+            is ShellScreen.ServiceMenu -> {
+                val count = ServiceMenuItem.entries.size
+                val next = (screen.selectedIndex - 1 + count) % count
+                ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next, statusNotice = null)))
             }
             is ShellScreen.ContactsList -> {
                 stepList(context.contactsCount, screen.selectedIndex, -1)?.let { next ->
@@ -310,6 +404,11 @@ object ShellStateMachine {
             is ShellScreen.Menu -> {
                 val next = (screen.selectedIndex + 1) % menuCount
                 ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
+            }
+            is ShellScreen.ServiceMenu -> {
+                val count = ServiceMenuItem.entries.size
+                val next = (screen.selectedIndex + 1) % count
+                ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next, statusNotice = null)))
             }
             is ShellScreen.ContactsList -> {
                 stepList(context.contactsCount, screen.selectedIndex, +1)?.let { next ->
@@ -374,6 +473,34 @@ object ShellStateMachine {
                 stepList(context.photosCount, screen.selectedIndex, -1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
                 } ?: ShellReduceResult(state)
+            }
+            is ShellScreen.AdminPinPrompt -> {
+                if (screen.enteredPin.isEmpty()) {
+                    ShellReduceResult(state)
+                } else {
+                    ShellReduceResult(
+                        state.copy(
+                            screen = screen.copy(
+                                enteredPin = screen.enteredPin.dropLast(1),
+                                errorMessage = null
+                            )
+                        )
+                    )
+                }
+            }
+            is ShellScreen.AdminPinChange -> {
+                if (screen.newPin.isEmpty()) {
+                    ShellReduceResult(state)
+                } else {
+                    ShellReduceResult(
+                        state.copy(
+                            screen = screen.copy(
+                                newPin = screen.newPin.dropLast(1),
+                                errorMessage = null
+                            )
+                        )
+                    )
+                }
             }
             else -> ShellReduceResult(state)
         }
@@ -459,10 +586,99 @@ object ShellStateMachine {
                     backToMenuOrHome(state, NokiaMenuItem.PHOTOS, screen.returnToMenu)
                 }
             }
+            ShellScreen.AdminStatusView -> ShellReduceResult(
+                state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.STATUS.ordinal))
+            )
+            is ShellScreen.AdminPinChange -> ShellReduceResult(
+                state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.CHANGE_PIN.ordinal))
+            )
             is ShellScreen.Menu,
             is ShellScreen.Dialer,
             is ShellScreen.UssdResult,
-            ShellScreen.ServiceMenu -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+            is ShellScreen.AdminPinPrompt,
+            is ShellScreen.ServiceMenu -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
+        }
+    }
+
+    private fun submitAdminPin(
+        state: ShellNavState,
+        screen: ShellScreen.AdminPinPrompt,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        return if (context.verifyAdminPin(screen.enteredPin)) {
+            ShellReduceResult(
+                state = state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = 0)),
+                effect = ShellEffect.RefreshAdminStatus
+            )
+        } else {
+            ShellReduceResult(
+                state.copy(
+                    screen = screen.copy(
+                        enteredPin = "",
+                        errorMessage = "Неверный PIN"
+                    )
+                )
+            )
+        }
+    }
+
+    private fun submitNewAdminPin(
+        state: ShellNavState,
+        screen: ShellScreen.AdminPinChange
+    ): ShellReduceResult {
+        if (!AdminPinValidator.isValidPinFormat(screen.newPin)) {
+            return ShellReduceResult(
+                state.copy(screen = screen.copy(errorMessage = "Введите 4 цифры"))
+            )
+        }
+        return ShellReduceResult(
+            state = state.copy(
+                screen = ShellScreen.ServiceMenu(
+                    selectedIndex = ServiceMenuItem.CHANGE_PIN.ordinal,
+                    statusNotice = "PIN обновлён"
+                )
+            ),
+            effect = ShellEffect.SaveAdminPin(screen.newPin)
+        )
+    }
+
+    private fun activateServiceMenuItem(state: ShellNavState, index: Int): ShellReduceResult {
+        if (state.screen !is ShellScreen.ServiceMenu) return ShellReduceResult(state)
+        val safeIndex = index.coerceIn(0, ServiceMenuItem.entries.lastIndex)
+        val item = ServiceMenuItem.entries[safeIndex]
+        val updatedMenu = ShellScreen.ServiceMenu(selectedIndex = safeIndex)
+
+        return when (item) {
+            ServiceMenuItem.STATUS -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.AdminStatusView),
+                effect = ShellEffect.RefreshAdminStatus
+            )
+            ServiceMenuItem.SET_DIALER -> ShellReduceResult(
+                state = state.copy(screen = updatedMenu),
+                effect = ShellEffect.RequestDialerRole
+            )
+            ServiceMenuItem.SET_HOME -> ShellReduceResult(
+                state = state.copy(screen = updatedMenu),
+                effect = ShellEffect.RequestHomeRole
+            )
+            ServiceMenuItem.REQUEST_PERMISSIONS -> ShellReduceResult(
+                state = state.copy(screen = updatedMenu),
+                effect = ShellEffect.RequestRuntimePermissions
+            )
+            ServiceMenuItem.TOGGLE_KIOSK -> ShellReduceResult(
+                state = state.copy(screen = updatedMenu),
+                effect = ShellEffect.ToggleKioskMode
+            )
+            ServiceMenuItem.ANDROID_SETTINGS -> ShellReduceResult(
+                state = state.copy(screen = updatedMenu),
+                effect = ShellEffect.OpenAndroidSettings
+            )
+            ServiceMenuItem.CHANGE_PIN -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.AdminPinChange())
+            )
+            ServiceMenuItem.EXIT -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.Home)
+            )
         }
     }
 
@@ -592,7 +808,7 @@ object ShellStateMachine {
         return if (sanitized.isEmpty()) {
             ShellReduceResult(state.copy(screen = ShellScreen.Dialer("")))
         } else if (KazakhstanPhoneUtils.isAdminCode(sanitized)) {
-            ShellReduceResult(state.copy(screen = ShellScreen.ServiceMenu))
+            ShellReduceResult(state.copy(screen = ShellScreen.AdminPinPrompt()))
         } else {
             ShellReduceResult(state.copy(screen = ShellScreen.Dialer(rawInput = sanitized)))
         }
@@ -633,7 +849,7 @@ object ShellStateMachine {
     ): ShellReduceResult {
         if (screen.rawInput.isEmpty()) return ShellReduceResult(state)
         if (KazakhstanPhoneUtils.isAdminCode(screen.rawInput)) {
-            return ShellReduceResult(state.copy(screen = ShellScreen.ServiceMenu))
+            return ShellReduceResult(state.copy(screen = ShellScreen.AdminPinPrompt()))
         }
         if (KazakhstanPhoneUtils.isUssdCode(screen.rawInput)) {
             return ShellReduceResult(
