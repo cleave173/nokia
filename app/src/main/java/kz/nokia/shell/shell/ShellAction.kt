@@ -18,4 +18,8 @@ sealed interface ShellAction {
     data object PressRed : ShellAction
     data object PressSystemBack : ShellAction
     data class TapMenuItem(val index: Int) : ShellAction
+    data class TapContact(val index: Int) : ShellAction
+    data class OpenContactDetail(val index: Int) : ShellAction
+    data class TapCallLogEntry(val index: Int) : ShellAction
+    data class OpenDialerWithNumber(val rawNumber: String) : ShellAction
 }
