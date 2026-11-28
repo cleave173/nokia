@@ -66,7 +66,7 @@ fun MessagesListLcdContent(
     modifier: Modifier = Modifier
 ) {
     when (smsState) {
-        SmsLoadState.Loading -> LcdSimpleStatusScreen(
+        SmsLoadState.Loading -> LcdNoticeScreen(
             header = "СООБЩЕНИЯ",
             message = "Загрузка SMS...",
             rightLabel = "Назад",
@@ -74,7 +74,7 @@ fun MessagesListLcdContent(
             modifier = modifier
         )
 
-        SmsLoadState.PermissionDenied -> LcdSimpleStatusScreen(
+        SmsLoadState.PermissionDenied -> LcdNoticeScreen(
             header = "СООБЩЕНИЯ",
             message = "Нет доступа к SMS",
             rightLabel = "Назад",
@@ -85,7 +85,7 @@ fun MessagesListLcdContent(
         is SmsLoadState.Loaded -> {
             val messages = smsState.messages
             if (messages.isEmpty()) {
-                LcdSimpleStatusScreen(
+                LcdNoticeScreen(
                     header = "СООБЩЕНИЯ",
                     message = "Сообщений нет",
                     rightLabel = "Назад",
@@ -162,7 +162,7 @@ fun MessageDetailLcdContent(
 ) {
     val item = (smsState as? SmsLoadState.Loaded)?.messages?.firstOrNull { it.id == messageId }
     if (item == null) {
-        LcdSimpleStatusScreen(
+        LcdNoticeScreen(
             header = "СООБЩЕНИЕ",
             message = "Сообщение не найдено",
             rightLabel = "Назад",
@@ -388,7 +388,7 @@ fun PhotosGalleryLcdContent(
     modifier: Modifier = Modifier
 ) {
     when (photosState) {
-        PhotosLoadState.Loading -> LcdSimpleStatusScreen(
+        PhotosLoadState.Loading -> LcdNoticeScreen(
             header = "ФОТОГРАФИИ",
             message = "Загрузка фото...",
             rightLabel = "Назад",
@@ -396,7 +396,7 @@ fun PhotosGalleryLcdContent(
             modifier = modifier
         )
 
-        PhotosLoadState.PermissionDenied -> LcdSimpleStatusScreen(
+        PhotosLoadState.PermissionDenied -> LcdNoticeScreen(
             header = "ФОТОГРАФИИ",
             message = "Нет доступа к фото",
             rightLabel = "Назад",
@@ -407,7 +407,7 @@ fun PhotosGalleryLcdContent(
         is PhotosLoadState.Loaded -> {
             val photos = photosState.photos
             if (photos.isEmpty()) {
-                LcdSimpleStatusScreen(
+                LcdNoticeScreen(
                     header = "ФОТОГРАФИИ",
                     message = "Нет фотографий",
                     rightLabel = "Назад",
@@ -528,51 +528,6 @@ fun PhotosGalleryLcdContent(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun LcdSimpleStatusScreen(
-    header: String,
-    message: String,
-    rightLabel: String,
-    onRightClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = header,
-                color = NokiaColors.LcdInkSecondary,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.8.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = message,
-                color = NokiaColors.LcdInkPrimary,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        LcdSoftBar(
-            leftLabel = "",
-            onLeftClick = null,
-            rightLabel = rightLabel,
-            onRightClick = onRightClick
-        )
     }
 }
 

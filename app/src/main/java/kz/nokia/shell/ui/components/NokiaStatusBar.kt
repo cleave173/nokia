@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -324,36 +325,44 @@ fun LcdBezelContainer(
                     shape = RoundedCornerShape(14.dp)
                 )
         ) {
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val step = 3.dp.toPx()
-                var x = 0f
-                while (x < size.width) {
-                    drawLine(
-                        color = NokiaColors.LcdGridLine,
-                        start = Offset(x, 0f),
-                        end = Offset(x, size.height),
-                        strokeWidth = 1f
-                    )
-                    x += step
-                }
-                var y = 0f
-                while (y < size.height) {
-                    drawLine(
-                        color = NokiaColors.LcdGridLine,
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = 1f
-                    )
-                    y += step
-                }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val step = 3.dp.toPx()
+                        val gridPath = Path().apply {
+                            var x = 0f
+                            while (x < size.width) {
+                                moveTo(x, 0f)
+                                lineTo(x, size.height)
+                                x += step
+                            }
+                            var y = 0f
+                            while (y < size.height) {
+                                moveTo(0f, y)
+                                lineTo(size.width, y)
+                                y += step
+                            }
+                        }
+                        val gridStroke = Stroke(width = 1f)
+                        val shadowColor = NokiaColors.LcdInkPrimary.copy(alpha = 0.08f)
+                        val shadowStroke = Stroke(width = 3.dp.toPx())
+                        val cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
 
-                // Subtle inner shadow at LCD edges
-                drawRoundRect(
-                    color = NokiaColors.LcdInkPrimary.copy(alpha = 0.08f),
-                    style = Stroke(width = 3.dp.toPx()),
-                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
-                )
-            }
+                        onDrawBehind {
+                            drawPath(
+                                path = gridPath,
+                                color = NokiaColors.LcdGridLine,
+                                style = gridStroke
+                            )
+                            drawRoundRect(
+                                color = shadowColor,
+                                style = shadowStroke,
+                                cornerRadius = cornerRadius
+                            )
+                        }
+                    }
+            )
             content()
         }
     }

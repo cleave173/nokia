@@ -122,6 +122,7 @@ class NokiaApplication : Application() {
             clockMonitor.stop()
             smsBroadcastReceiver.stop()
             ringerModeController.stopMonitoring()
+            shellFeedback.release()
         }
     }
 

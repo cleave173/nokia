@@ -2,6 +2,7 @@ package kz.nokia.shell.system
 
 import android.telephony.ServiceState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
@@ -70,5 +71,12 @@ class SystemModelsTest {
         assertEquals(0, TelephonySignalMapper.mapGsmAsuToBars(99))
         assertEquals(1, TelephonySignalMapper.mapGsmAsuToBars(3))
         assertEquals(4, TelephonySignalMapper.mapGsmAsuToBars(24))
+    }
+
+    @Test
+    fun `allows retrying ToneGenerator initialization after cooldown`() {
+        assertTrue(ToneRetryPolicy.shouldAttemptInit(null, 500L))
+        assertFalse(ToneRetryPolicy.shouldAttemptInit(10_000L, 19_999L))
+        assertTrue(ToneRetryPolicy.shouldAttemptInit(10_000L, 20_000L))
     }
 }

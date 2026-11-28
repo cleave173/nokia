@@ -50,7 +50,7 @@ fun ContactsLcdContent(
 ) {
     when (contactsState) {
         ContactsLoadState.Loading -> {
-            LcdSimpleNotice(
+            LcdNoticeScreen(
                 header = "КОНТАКТЫ",
                 message = "Загрузка контактов...",
                 rightLabel = "Назад",
@@ -60,7 +60,7 @@ fun ContactsLcdContent(
         }
 
         ContactsLoadState.PermissionDenied -> {
-            LcdSimpleNotice(
+            LcdNoticeScreen(
                 header = "КОНТАКТЫ",
                 message = "Нет доступа к контактам",
                 rightLabel = "Назад",
@@ -200,7 +200,7 @@ fun ContactDetailLcdContent(
 ) {
     val contact = (contactsState as? ContactsLoadState.Loaded)?.contacts?.firstOrNull { it.id == contactId }
     if (contact == null) {
-        LcdSimpleNotice(
+        LcdNoticeScreen(
             header = "КОНТАКТ",
             message = "Контакт не найден",
             rightLabel = "Назад",
@@ -297,7 +297,7 @@ fun CallLogLcdContent(
 ) {
     when (callLogState) {
         CallLogLoadState.Loading -> {
-            LcdSimpleNotice(
+            LcdNoticeScreen(
                 header = "ВЫЗОВЫ",
                 message = "Загрузка вызовов...",
                 rightLabel = "Назад",
@@ -307,7 +307,7 @@ fun CallLogLcdContent(
         }
 
         CallLogLoadState.PermissionDenied -> {
-            LcdSimpleNotice(
+            LcdNoticeScreen(
                 header = "ВЫЗОВЫ",
                 message = "Нет доступа к журналу",
                 rightLabel = "Назад",
@@ -319,7 +319,7 @@ fun CallLogLcdContent(
         is CallLogLoadState.Loaded -> {
             val entries = callLogState.entries
             if (entries.isEmpty()) {
-                LcdSimpleNotice(
+                LcdNoticeScreen(
                     header = "ВЫЗОВЫ",
                     message = "Список вызовов пуст",
                     rightLabel = "Назад",
@@ -505,51 +505,6 @@ fun CallErrorLcdContent(
             onLeftClick = onConfirmClick,
             rightLabel = "Назад",
             onRightClick = onBackClick
-        )
-    }
-}
-
-@Composable
-private fun LcdSimpleNotice(
-    header: String,
-    message: String,
-    rightLabel: String,
-    onRightClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = header,
-                color = NokiaColors.LcdInkSecondary,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.8.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = message,
-                color = NokiaColors.LcdInkPrimary,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center
-            )
-        }
-
-        LcdSoftBar(
-            leftLabel = "",
-            onLeftClick = null,
-            rightLabel = rightLabel,
-            onRightClick = onRightClick
         )
     }
 }

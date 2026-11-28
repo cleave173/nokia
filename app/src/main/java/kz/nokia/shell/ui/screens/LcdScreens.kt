@@ -401,3 +401,51 @@ fun LcdSoftBar(
         }
     }
 }
+
+/**
+ * Общий экран простого статусного уведомления/пустого состояния на LCD Nokia.
+ */
+@Composable
+fun LcdNoticeScreen(
+    header: String,
+    message: String,
+    rightLabel: String,
+    onRightClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = header,
+                color = NokiaColors.LcdInkSecondary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.8.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = message,
+                color = NokiaColors.LcdInkPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Black,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        LcdSoftBar(
+            leftLabel = "",
+            onLeftClick = null,
+            rightLabel = rightLabel,
+            onRightClick = onRightClick
+        )
+    }
+}

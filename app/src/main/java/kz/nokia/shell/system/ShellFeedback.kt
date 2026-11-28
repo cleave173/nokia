@@ -4,9 +4,22 @@ import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+
+/**
+ * Логика тайм-аута повторной инициализации `ToneGenerator` после сбоя аудиосервера.
+ */
+object ToneRetryPolicy {
+    const val RETRY_COOLDOWN_MS = 10_000L
+
+    fun shouldAttemptInit(lastFailureElapsedMs: Long?, nowElapsedMs: Long): Boolean {
+        val lastFail = lastFailureElapsedMs ?: return true
+        return (nowElapsedMs - lastFail) >= RETRY_COOLDOWN_MS
+    }
+}
 
 /**
  * Тактильный и звуковой отклик клавиш оболочки Nokia.
@@ -38,7 +51,9 @@ class AndroidShellFeedback(context: Context) : ShellFeedback {
     }
 
     private var toneGenerator: ToneGenerator? = null
-    private var toneInitFailed = false
+
+    @Volatile
+    private var lastToneInitFailureElapsedMs: Long? = null
 
     override fun onKeyPress(digitOrSymbol: Char?, isSilentMode: Boolean) {
         triggerVibration(KEY_VIBRATION_MS)
@@ -89,19 +104,25 @@ class AndroidShellFeedback(context: Context) : ShellFeedback {
         try {
             generator.startTone(toneType, durationMs)
         } catch (_: RuntimeException) {
-            // Safe fallback if audio server rejects playback.
+            // Release stale ToneGenerator so the next press can recreate it cleanly.
+            release()
+            lastToneInitFailureElapsedMs = SystemClock.elapsedRealtime()
         }
     }
 
     private fun getOrCreateToneGenerator(): ToneGenerator? {
-        if (toneInitFailed) return null
         toneGenerator?.let { return it }
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!ToneRetryPolicy.shouldAttemptInit(lastToneInitFailureElapsedMs, nowElapsed)) {
+            return null
+        }
         return try {
             ToneGenerator(AudioManager.STREAM_SYSTEM, KEY_TONE_VOLUME).also {
                 toneGenerator = it
+                lastToneInitFailureElapsedMs = null
             }
         } catch (_: RuntimeException) {
-            toneInitFailed = true
+            lastToneInitFailureElapsedMs = nowElapsed
             null
         }
     }

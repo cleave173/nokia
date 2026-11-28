@@ -12,13 +12,10 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -63,60 +60,42 @@ fun CameraCaptureLcdContent(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    val hasPermission = ContextCompat.checkSelfPermission(
+    val hasCameraPermission = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.CAMERA
     ) == PackageManager.PERMISSION_GRANTED
+    val hasWritePermissionForSave = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
 
-    if (!hasPermission) {
-        Column(modifier = modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = "КАМЕРА",
-                    color = NokiaColors.LcdInkSecondary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Нет доступа к камере",
-                    color = NokiaColors.LcdInkPrimary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Black,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            LcdSoftBar(
-                leftLabel = "",
-                onLeftClick = null,
-                rightLabel = "Назад",
-                onRightClick = onBackClick
-            )
-        }
+    if (!hasCameraPermission || !hasWritePermissionForSave) {
+        LcdNoticeScreen(
+            header = "КАМЕРА",
+            message = if (!hasCameraPermission) {
+                "Нет доступа к камере"
+            } else {
+                "Нет доступа к памяти"
+            },
+            rightLabel = "Назад",
+            onRightClick = onBackClick,
+            modifier = modifier
+        )
         return
     }
 
     val previewView = remember {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+            scaleType = PreviewView.ScaleType.FIT_CENTER
         }
     }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var bannerText by remember { mutableStateOf<String?>(null) }
+    var isCapturing by remember { mutableStateOf(false) }
     var handledTrigger by remember { mutableIntStateOf(captureTrigger) }
 
     DisposableEffect(lifecycleOwner) {
@@ -168,6 +147,7 @@ fun CameraCaptureLcdContent(
     LaunchedEffect(captureTrigger) {
         if (captureTrigger <= handledTrigger) return@LaunchedEffect
         handledTrigger = captureTrigger
+        if (isCapturing) return@LaunchedEffect
 
         val capture = imageCapture
         if (capture == null) {
@@ -175,7 +155,10 @@ fun CameraCaptureLcdContent(
             return@LaunchedEffect
         }
 
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        isCapturing = true
+        bannerText = "Сохранение..."
+
+        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "IMG_$timestamp")
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
@@ -194,19 +177,21 @@ fun CameraCaptureLcdContent(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                    isCapturing = false
                     bannerText = "Фото сохранено"
                     onPhotoSaved()
                 }
 
                 override fun onError(exception: ImageCaptureException) {
+                    isCapturing = false
                     bannerText = "Ошибка съёмки"
                 }
             }
         )
     }
 
-    LaunchedEffect(bannerText) {
-        if (bannerText != null) {
+    LaunchedEffect(bannerText, isCapturing) {
+        if (bannerText != null && !isCapturing) {
             delay(1500L)
             bannerText = null
         }
@@ -264,8 +249,8 @@ fun CameraCaptureLcdContent(
 
         Box(modifier = Modifier.background(NokiaColors.LcdBackground)) {
             LcdSoftBar(
-                leftLabel = "Снять",
-                onLeftClick = onCaptureClick,
+                leftLabel = if (isCapturing) "" else "Снять",
+                onLeftClick = if (isCapturing) null else onCaptureClick,
                 rightLabel = "Назад",
                 onRightClick = onBackClick
             )

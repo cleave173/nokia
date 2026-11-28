@@ -293,6 +293,9 @@ class AndroidKioskController(context: Context) : KioskController {
             }
         } else {
             candidates += Manifest.permission.READ_EXTERNAL_STORAGE
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                candidates += Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }
         }
 
         return candidates.filterNot { isGranted(it) }.toTypedArray()
