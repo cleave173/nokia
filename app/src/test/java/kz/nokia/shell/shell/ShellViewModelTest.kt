@@ -303,7 +303,7 @@ class ShellViewModelTest {
         viewModel.dispatch(ShellAction.PressOk)
         assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
 
-        // 2. Call from Contacts fails -> CallError
+        // 2. Call from Contacts fails -> CallError (PressRightSoft opens Contacts at 0, OK calls selected 0)
         viewModel.dispatch(ShellAction.PressRightSoft)
         viewModel.dispatch(ShellAction.PressGreenCall)
         val contactsError = viewModel.uiState.value.screen as ShellScreen.CallError
@@ -331,5 +331,107 @@ class ShellViewModelTest {
             listOf("87012345678", "+77012345678", "112", "+77012345678"),
             attemptedNumbers
         )
+    }
+
+    @Test
+    fun `keeps ContactDetail and MessageDetail bound to stable IDs, avoids overwriting slot 2, and emits long-press feedback`() {
+        val battery = MutableStateFlow(BatteryState(percent = 80, isCharging = false))
+        val network = MutableStateFlow(NetworkState(operatorName = "Beeline", signalBars = 4, hasSim = true))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "17:00", dateFormatted = "Сб, 28.11.2026"))
+        val contacts = MutableStateFlow<ContactsLoadState>(
+            ContactsLoadState.Loaded(
+                listOf(
+                    ContactItem(10L, "Болат", "+77011111111", "7011111111"),
+                    ContactItem(20L, "Светлана", "+77022222222", "7022222222")
+                )
+            )
+        )
+        val sms = MutableStateFlow<SmsLoadState>(
+            SmsLoadState.Loaded(
+                listOf(
+                    SmsItem(101L, "+77011111111", "Болат", "+7 701 111-11-11", "Старое SMS", 1000L, "16:00", true)
+                )
+            )
+        )
+        val speedDial = InMemorySpeedDialStore().apply {
+            ('2'..'9').forEachIndexed { idx, digit ->
+                assign(digit, "Контакт $digit", "+7705000000$idx")
+            }
+        }
+
+        var longPressConfirmCount = 0
+        val feedback = object : ShellFeedback {
+            override fun onKeyPress(digitOrSymbol: Char?, isSilentMode: Boolean) = Unit
+            override fun onLongPressConfirm() {
+                longPressConfirmCount += 1
+            }
+        }
+
+        val viewModel = ShellViewModel(
+            batteryFlow = battery,
+            networkFlow = network,
+            clockFlow = clock,
+            contactsFlow = contacts,
+            smsFlow = sms,
+            speedDialStore = speedDial,
+            feedback = feedback
+        )
+
+        // Open ContactDetail for Болат (id=10L at index 0)
+        viewModel.dispatch(ShellAction.PressRightSoft)
+        viewModel.dispatch(ShellAction.OpenContactDetail(0))
+        val detailBeforeRefresh = viewModel.uiState.value.screen as ShellScreen.ContactDetail
+        assertEquals(10L, detailBeforeRefresh.contactId)
+        assertEquals(0, detailBeforeRefresh.returnIndex)
+
+        // Background contact refresh inserts Анна before Болат -> Болат moves to index 1, detail ID stays 10L!
+        contacts.value = ContactsLoadState.Loaded(
+            listOf(
+                ContactItem(5L, "Анна", "+77000000000", "7000000000"),
+                ContactItem(10L, "Болат", "+77011111111", "7011111111"),
+                ContactItem(20L, "Светлана", "+77022222222", "7022222222")
+            )
+        )
+        val detailAfterRefresh = viewModel.uiState.value.screen as ShellScreen.ContactDetail
+        assertEquals(10L, detailAfterRefresh.contactId)
+        assertEquals(1, detailAfterRefresh.returnIndex)
+
+        // Pressing OK on full slots 2..9 MUST NOT overwrite slot 2 and shows warning notice
+        viewModel.dispatch(ShellAction.PressOk)
+        assertEquals("+77050000000", speedDial.getEntry('2')?.phone)
+        assertEquals(
+            "Все слоты 2–9 заняты",
+            (viewModel.uiState.value.screen as ShellScreen.ContactDetail).speedDialNotice
+        )
+
+        // Go back to Contacts -> opens updated position (index 1) -> go Home
+        viewModel.dispatch(ShellAction.PressRightSoft)
+        assertEquals(
+            ShellScreen.ContactsList(selectedIndex = 1, returnToMenu = false),
+            viewModel.uiState.value.screen
+        )
+        viewModel.dispatch(ShellAction.PressRed)
+
+        // Open MessageDetail for 101L, new SMS arrives at top -> 101L moves to index 1, MessageDetail stays on 101L!
+        viewModel.dispatch(ShellAction.PressOk)
+        viewModel.dispatch(ShellAction.PressDigit('3'))
+        viewModel.dispatch(ShellAction.PressOk)
+        val smsBefore = viewModel.uiState.value.screen as ShellScreen.MessageDetail
+        assertEquals(101L, smsBefore.messageId)
+
+        sms.value = SmsLoadState.Loaded(
+            listOf(
+                SmsItem(202L, "Kaspi.kz", "Kaspi.kz", "Kaspi.kz", "Пополнение", 2000L, "17:01", false),
+                SmsItem(101L, "+77011111111", "Болат", "+7 701 111-11-11", "Старое SMS", 1000L, "16:00", true)
+            )
+        )
+        val smsAfter = viewModel.uiState.value.screen as ShellScreen.MessageDetail
+        assertEquals(101L, smsAfter.messageId)
+        assertEquals(1, smsAfter.returnIndex)
+
+        // LongPress '#' triggers onLongPressConfirm(); empty dialer + PressRed -> Home
+        viewModel.dispatch(ShellAction.PressRed)
+        viewModel.dispatch(ShellAction.LongPressDigit('#'))
+        assertEquals(1, longPressConfirmCount)
     }
 }

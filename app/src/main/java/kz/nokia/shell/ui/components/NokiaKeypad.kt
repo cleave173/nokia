@@ -102,7 +102,7 @@ fun NokiaNavigationCluster(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        val dpadSize = minOf(134.dp, maxWidth * 0.40f).coerceIn(112.dp, 138.dp)
+        val dpadSize = minOf(140.dp, maxWidth * 0.42f).coerceIn(116.dp, 140.dp)
         val softKeyHeight = (dpadSize * 0.36f).coerceIn(42.dp, 50.dp)
 
         Row(
@@ -259,7 +259,7 @@ fun NokiaCircularDpad(
                     )
                 }
 
-                // 4 direction buttons
+                // 4 direction buttons with widened elderly-friendly hit targets
                 DpadDirectionButton(
                     symbol = "▲",
                     onClick = onUp,
@@ -267,7 +267,7 @@ fun NokiaCircularDpad(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 1.dp)
-                        .size(width = ringSize * 0.44f, height = ringSize * 0.24f)
+                        .size(width = ringSize * 0.48f, height = ringSize * 0.28f)
                 )
                 DpadDirectionButton(
                     symbol = "▼",
@@ -276,7 +276,7 @@ fun NokiaCircularDpad(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 1.dp)
-                        .size(width = ringSize * 0.44f, height = ringSize * 0.24f)
+                        .size(width = ringSize * 0.48f, height = ringSize * 0.28f)
                 )
                 DpadDirectionButton(
                     symbol = "◀",
@@ -285,7 +285,7 @@ fun NokiaCircularDpad(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = 1.dp)
-                        .size(width = ringSize * 0.24f, height = ringSize * 0.44f)
+                        .size(width = ringSize * 0.28f, height = ringSize * 0.48f)
                 )
                 DpadDirectionButton(
                     symbol = "▶",
@@ -294,7 +294,7 @@ fun NokiaCircularDpad(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .padding(end = 1.dp)
-                        .size(width = ringSize * 0.24f, height = ringSize * 0.44f)
+                        .size(width = ringSize * 0.28f, height = ringSize * 0.48f)
                 )
 
                 // Strictly centered dark socket + sapphire 3D OK button
@@ -346,7 +346,7 @@ private fun DpadDirectionButton(
         Text(
             text = symbol,
             color = NokiaColors.DpadInk,
-            fontSize = 11.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Black
         )
     }
@@ -535,10 +535,10 @@ fun NokiaNumericKeypad(
                                 text = key.subLabel,
                                 color = NokiaColors.KeySubLabel,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 9.5.sp,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.6.sp,
-                                lineHeight = 11.sp
+                                letterSpacing = 0.4.sp,
+                                lineHeight = 12.sp
                             )
                             if (key.hasTactileBump) {
                                 Spacer(modifier = Modifier.height(2.dp))

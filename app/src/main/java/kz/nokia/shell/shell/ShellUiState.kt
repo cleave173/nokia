@@ -75,8 +75,10 @@ sealed interface ShellScreen {
     ) : ShellScreen
 
     data class ContactDetail(
-        val contactIndex: Int,
-        val returnToMenu: Boolean
+        val contactId: Long,
+        val returnIndex: Int = 0,
+        val returnToMenu: Boolean,
+        val speedDialNotice: String? = null
     ) : ShellScreen
 
     data class CallLogList(
@@ -90,8 +92,10 @@ sealed interface ShellScreen {
     ) : ShellScreen
 
     data class MessageDetail(
-        val messageIndex: Int,
-        val scrollOffset: Int = 0,
+        val messageId: Long,
+        val returnIndex: Int = 0,
+        val scrollRequestSeq: Int = 0,
+        val scrollDirection: Int = 0,
         val returnToMenu: Boolean
     ) : ShellScreen
 
@@ -118,7 +122,8 @@ sealed interface ShellScreen {
         val message: String?,
         val isLoading: Boolean,
         val isError: Boolean,
-        val scrollOffset: Int = 0
+        val scrollRequestSeq: Int = 0,
+        val scrollDirection: Int = 0
     ) : ShellScreen
 
     data class CallError(
@@ -137,7 +142,8 @@ sealed interface ShellScreen {
     ) : ShellScreen
 
     data class AdminStatusView(
-        val scrollOffset: Int = 0
+        val scrollRequestSeq: Int = 0,
+        val scrollDirection: Int = 0
     ) : ShellScreen
 
     data class AdminPinChange(
@@ -150,8 +156,8 @@ sealed interface ShellEffect {
     data class PlaceCall(val rawNumber: String) : ShellEffect
     data class SendUssd(val code: String) : ShellEffect
     data class SetSystemSilent(val silent: Boolean) : ShellEffect
-    data class ToggleOrAssignSpeedDial(val digit: Char, val contactIndex: Int) : ShellEffect
-    data class ToggleNextSpeedDial(val contactIndex: Int) : ShellEffect
+    data class ToggleOrAssignSpeedDial(val digit: Char, val contactId: Long) : ShellEffect
+    data class ToggleNextSpeedDial(val contactId: Long) : ShellEffect
     data object ToggleFlashlight : ShellEffect
     data object TurnOffFlashlightForCamera : ShellEffect
     data object ToggleAlarmEnabled : ShellEffect

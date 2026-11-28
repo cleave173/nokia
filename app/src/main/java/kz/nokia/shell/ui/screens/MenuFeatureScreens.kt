@@ -3,16 +3,25 @@ package kz.nokia.shell.ui.screens
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -21,14 +30,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,8 +53,6 @@ import kz.nokia.shell.alarm.AlarmTimeCalculator
 import kz.nokia.shell.data.PhotosLoadState
 import kz.nokia.shell.data.SmsLoadState
 import kz.nokia.shell.ui.theme.NokiaColors
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Список входящих SMS на LCD: 4 строки (отправитель + время), инверсия активной строки.
@@ -85,56 +96,42 @@ fun MessagesListLcdContent(
             }
 
             val safeIndex = selectedIndex.coerceIn(0, messages.lastIndex)
-            val visibleCount = min(4, messages.size)
-            val start = max(0, min(safeIndex - 1, messages.size - visibleCount))
-            val visible = messages.subList(start, start + visibleCount)
 
             Column(modifier = modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    for ((offset, item) in visible.withIndex()) {
-                        val idx = start + offset
-                        val active = idx == safeIndex
-                        val rowBg = if (active) NokiaColors.LcdInkPrimary else NokiaColors.LcdBackground
-                        val rowText = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
+                NokiaLcdLazyList(
+                    itemCount = messages.size,
+                    selectedIndex = safeIndex,
+                    modifier = Modifier.weight(1f)
+                ) { idx ->
+                    val item = messages[idx]
+                    val active = idx == safeIndex
+                    val rowText = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
 
-                        Row(
+                    NokiaLcdSelectableRow(
+                        active = active,
+                        onClick = { onOpenMessage(idx) },
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = item.senderName,
+                            color = rowText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 1.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(rowBg)
-                                .clickable { onOpenMessage(idx) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = item.senderName,
-                                color = rowText,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 6.dp)
-                            )
-                            Text(
-                                text = item.formattedTime,
-                                color = rowText.copy(alpha = 0.85f),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
+                                .weight(1f)
+                                .padding(end = 6.dp)
+                        )
+                        Text(
+                            text = item.formattedTime,
+                            color = rowText.copy(alpha = 0.85f),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
                 }
 
@@ -156,13 +153,14 @@ fun MessagesListLcdContent(
 @Composable
 fun MessageDetailLcdContent(
     smsState: SmsLoadState,
-    messageIndex: Int,
-    scrollOffset: Int,
+    messageId: Long,
+    scrollRequestSeq: Int,
+    scrollDirection: Int,
     onCallSenderClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val item = (smsState as? SmsLoadState.Loaded)?.messages?.getOrNull(messageIndex)
+    val item = (smsState as? SmsLoadState.Loaded)?.messages?.firstOrNull { it.id == messageId }
     if (item == null) {
         LcdSimpleStatusScreen(
             header = "СООБЩЕНИЕ",
@@ -175,10 +173,11 @@ fun MessageDetailLcdContent(
     }
 
     val scrollState = rememberScrollState()
-    LaunchedEffect(scrollOffset) {
-        val target = (scrollOffset * 48).coerceIn(0, scrollState.maxValue)
-        scrollState.animateScrollTo(target)
-    }
+    NokiaDpScrollEffect(
+        scrollState = scrollState,
+        scrollRequestSeq = scrollRequestSeq,
+        scrollDirection = scrollDirection
+    )
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
@@ -360,7 +359,7 @@ fun AlarmSetupLcdContent(
                 text = "◀▶ часы  ▲▼ мин",
                 color = NokiaColors.LcdInkSecondary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -382,6 +381,7 @@ fun PhotosGalleryLcdContent(
     photosState: PhotosLoadState,
     selectedIndex: Int,
     isFullscreen: Boolean,
+    getCachedBitmap: (String) -> Bitmap? = { null },
     loadBitmap: suspend (String) -> Bitmap?,
     onToggleFullscreen: () -> Unit,
     onBackClick: () -> Unit,
@@ -419,11 +419,17 @@ fun PhotosGalleryLcdContent(
 
             val safeIndex = selectedIndex.coerceIn(0, photos.lastIndex)
             val currentPhoto = photos[safeIndex]
-            var bitmap by remember(currentPhoto.uriString) { mutableStateOf<Bitmap?>(null) }
-            var loadedUri by remember(currentPhoto.uriString) { mutableStateOf<String?>(null) }
+            var bitmap by remember(currentPhoto.uriString) {
+                mutableStateOf(getCachedBitmap(currentPhoto.uriString))
+            }
+            var loadedUri by remember(currentPhoto.uriString) {
+                mutableStateOf(if (bitmap != null) currentPhoto.uriString else null)
+            }
 
             LaunchedEffect(currentPhoto.uriString) {
-                bitmap = loadBitmap(currentPhoto.uriString)
+                if (bitmap == null) {
+                    bitmap = loadBitmap(currentPhoto.uriString)
+                }
                 loadedUri = currentPhoto.uriString
             }
 
@@ -452,7 +458,7 @@ fun PhotosGalleryLcdContent(
                                 text = currentPhoto.formattedDate,
                                 color = NokiaColors.LcdInkSecondary,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -503,12 +509,13 @@ fun PhotosGalleryLcdContent(
                     if (!isFullscreen) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "◀ ▶ листать   ОК — крупнее",
+                            text = "◀▶ листать  ОК — во весь экран",
                             color = NokiaColors.LcdInkSecondary,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -565,6 +572,213 @@ private fun LcdSimpleStatusScreen(
             onLeftClick = null,
             rightLabel = rightLabel,
             onRightClick = onRightClick
+        )
+    }
+}
+
+/**
+ * Настоящий полноэкранный просмотрщик фотографий поверх корпуса телефона с кэшем LruCache и свайпами.
+ */
+@Composable
+fun FullscreenPhotoViewer(
+    photosState: PhotosLoadState,
+    selectedIndex: Int,
+    getCachedBitmap: (String) -> Bitmap? = { null },
+    loadBitmap: suspend (String) -> Bitmap?,
+    onPrevClick: () -> Unit,
+    onNextClick: () -> Unit,
+    onExitClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val photos = (photosState as? PhotosLoadState.Loaded)?.photos.orEmpty()
+    if (photos.isEmpty()) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .windowInsetsPadding(
+                    WindowInsets.displayCutout
+                        .union(WindowInsets.statusBars)
+                        .union(WindowInsets.navigationBars)
+                )
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Нет фотографий",
+                    color = Color.White,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                FullscreenActionButton(
+                    label = "Назад",
+                    onClick = onExitClick,
+                    modifier = Modifier.width(160.dp)
+                )
+            }
+        }
+        return
+    }
+
+    val safeIndex = selectedIndex.coerceIn(0, photos.lastIndex)
+    val currentPhoto = photos[safeIndex]
+    var bitmap by remember(currentPhoto.uriString) {
+        mutableStateOf(getCachedBitmap(currentPhoto.uriString))
+    }
+    var loadedUri by remember(currentPhoto.uriString) {
+        mutableStateOf(if (bitmap != null) currentPhoto.uriString else null)
+    }
+
+    LaunchedEffect(currentPhoto.uriString) {
+        if (bitmap == null) {
+            bitmap = loadBitmap(currentPhoto.uriString)
+        }
+        loadedUri = currentPhoto.uriString
+    }
+
+    val swipeThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
+    var dragAccumulatedPx by remember(safeIndex) { mutableFloatStateOf(0f) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF090B0E))
+            .windowInsetsPadding(
+                WindowInsets.displayCutout
+                    .union(WindowInsets.statusBars)
+                    .union(WindowInsets.navigationBars)
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "ФОТО ${safeIndex + 1}/${photos.size}",
+                color = Color.White,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Black
+            )
+            Text(
+                text = currentPhoto.formattedDate,
+                color = Color(0xFFD0D8E0),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .pointerInput(safeIndex, photos.size) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragAccumulatedPx = 0f },
+                        onHorizontalDrag = { _, dragAmount ->
+                            dragAccumulatedPx += dragAmount
+                        },
+                        onDragEnd = {
+                            if (dragAccumulatedPx > swipeThresholdPx) {
+                                onPrevClick()
+                            } else if (dragAccumulatedPx < -swipeThresholdPx) {
+                                onNextClick()
+                            }
+                            dragAccumulatedPx = 0f
+                        },
+                        onDragCancel = { dragAccumulatedPx = 0f }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val currentBitmap = bitmap
+            when {
+                currentBitmap != null -> {
+                    Image(
+                        bitmap = currentBitmap.asImageBitmap(),
+                        contentDescription = "Фото ${safeIndex + 1}",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                loadedUri != currentPhoto.uriString -> {
+                    Text(
+                        text = "Загрузка...",
+                        color = Color(0xFFD0D8E0),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                else -> {
+                    Text(
+                        text = "Не удалось открыть фото",
+                        color = Color(0xFFD0D8E0),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FullscreenActionButton(
+                label = "◀",
+                onClick = onPrevClick,
+                modifier = Modifier.weight(1f)
+            )
+            FullscreenActionButton(
+                label = "Назад",
+                onClick = onExitClick,
+                modifier = Modifier.weight(1.3f)
+            )
+            FullscreenActionButton(
+                label = "▶",
+                onClick = onNextClick,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullscreenActionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF1F2733))
+            .border(1.5.dp, Color(0xFF475569), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1
         )
     }
 }

@@ -108,21 +108,36 @@ class ShellStateMachineTest {
         assertEquals(ShellScreen.MessagesList(0, returnToMenu = true), res.state.screen)
         assertEquals(ShellEffect.RefreshData, res.effect)
 
-        // Open first message (numeric sender)
+        // Open first message (numeric sender, id=1)
         res = ShellStateMachine.reduce(res.state, ShellAction.PressOk, testContext)
-        assertEquals(ShellScreen.MessageDetail(0, scrollOffset = 0, returnToMenu = true), res.state.screen)
+        assertEquals(
+            ShellScreen.MessageDetail(messageId = 1L, returnIndex = 0, returnToMenu = true),
+            res.state.screen
+        )
 
         res = ShellStateMachine.reduce(res.state, ShellAction.PressDown, testContext)
-        assertEquals(ShellScreen.MessageDetail(0, scrollOffset = 1, returnToMenu = true), res.state.screen)
+        assertEquals(
+            ShellScreen.MessageDetail(
+                messageId = 1L,
+                returnIndex = 0,
+                scrollRequestSeq = 1,
+                scrollDirection = +1,
+                returnToMenu = true
+            ),
+            res.state.screen
+        )
 
         val callFromSms = ShellStateMachine.reduce(res.state, ShellAction.PressLeftSoft, testContext)
         assertEquals(ShellEffect.PlaceCall("+77012345678"), callFromSms.effect)
 
-        // Back to list -> Down -> Open second message (Kaspi.kz alphanumeric -> no call effect)
+        // Back to list -> Down -> Open second message (id=2, Kaspi.kz alphanumeric -> no call effect)
         res = ShellStateMachine.reduce(res.state, ShellAction.PressRightSoft, testContext)
         res = ShellStateMachine.reduce(res.state, ShellAction.PressDown, testContext)
         res = ShellStateMachine.reduce(res.state, ShellAction.PressOk, testContext)
-        assertEquals(ShellScreen.MessageDetail(1, scrollOffset = 0, returnToMenu = true), res.state.screen)
+        assertEquals(
+            ShellScreen.MessageDetail(messageId = 2L, returnIndex = 1, returnToMenu = true),
+            res.state.screen
+        )
 
         val callAlphanumeric = ShellStateMachine.reduce(res.state, ShellAction.PressGreenCall, testContext)
         assertNull(callAlphanumeric.effect)
@@ -180,17 +195,26 @@ class ShellStateMachineTest {
     }
 
     @Test
-    fun `contacts navigation, contact detail speed dial, and calling from contacts or call log`() {
-        val detail = dispatchAll(
-            ShellAction.PressRightSoft,
-            ShellAction.PressDown,
-            ShellAction.PressRight,
-            ctx = testContext
+    fun `contacts navigation, safe row tap, contact detail speed dial by id, and call log`() {
+        // First tap on unselected contact row (index 1) selects without calling; second tap calls
+        val contactsOpen = ShellStateMachine.reduce(ShellNavState(), ShellAction.PressRightSoft, testContext)
+        assertEquals(ShellScreen.ContactsList(selectedIndex = 0, returnToMenu = false), contactsOpen.state.screen)
+
+        val tapUnselected = ShellStateMachine.reduce(contactsOpen.state, ShellAction.TapContact(1), testContext)
+        assertNull(tapUnselected.effect)
+        assertEquals(ShellScreen.ContactsList(selectedIndex = 1, returnToMenu = false), tapUnselected.state.screen)
+
+        val tapSelected = ShellStateMachine.reduce(tapUnselected.state, ShellAction.TapContact(1), testContext)
+        assertEquals(ShellEffect.PlaceCall("+77021112233"), tapSelected.effect)
+
+        val detail = ShellStateMachine.reduce(tapUnselected.state, ShellAction.PressRight, testContext)
+        assertEquals(
+            ShellScreen.ContactDetail(contactId = 2L, returnIndex = 1, returnToMenu = false),
+            detail.state.screen
         )
-        assertEquals(ShellScreen.ContactDetail(contactIndex = 1, returnToMenu = false), detail.state.screen)
 
         val assignEffect = ShellStateMachine.reduce(detail.state, ShellAction.PressDigit('3'), testContext)
-        assertEquals(ShellEffect.ToggleOrAssignSpeedDial('3', 1), assignEffect.effect)
+        assertEquals(ShellEffect.ToggleOrAssignSpeedDial('3', 2L), assignEffect.effect)
 
         val callFromDetail = ShellStateMachine.reduce(detail.state, ShellAction.PressGreenCall, testContext)
         assertEquals(ShellEffect.PlaceCall("+77021112233"), callFromDetail.effect)
@@ -198,12 +222,13 @@ class ShellStateMachineTest {
         val homeFromDetail = ShellStateMachine.reduce(detail.state, ShellAction.PressRed, testContext)
         assertEquals(ShellScreen.Home, homeFromDetail.state.screen)
 
-        val callFromLog = dispatchAll(
-            ShellAction.PressGreenCall,
-            ShellAction.PressDown,
-            ShellAction.PressOk,
-            ctx = testContext
-        )
+        // Call log safe tap: unselected selects, second tap places call
+        val logOpen = ShellStateMachine.reduce(ShellNavState(), ShellAction.PressGreenCall, testContext)
+        val logTapFirst = ShellStateMachine.reduce(logOpen.state, ShellAction.TapCallLogEntry(1), testContext)
+        assertNull(logTapFirst.effect)
+        assertEquals(ShellScreen.CallLogList(selectedIndex = 1, returnToMenu = false), logTapFirst.state.screen)
+
+        val callFromLog = ShellStateMachine.reduce(logTapFirst.state, ShellAction.TapCallLogEntry(1), testContext)
         assertEquals(ShellEffect.PlaceCall("112"), callFromLog.effect)
     }
 
@@ -286,9 +311,15 @@ class ShellStateMachineTest {
         assertEquals(ShellScreen.AdminStatusView(), statusView.state.screen)
         assertEquals(ShellEffect.RefreshAdminStatus, statusView.effect)
         val statusScrolledDown = ShellStateMachine.reduce(statusView.state, ShellAction.PressDown, testContext)
-        assertEquals(ShellScreen.AdminStatusView(scrollOffset = 1), statusScrolledDown.state.screen)
+        assertEquals(
+            ShellScreen.AdminStatusView(scrollRequestSeq = 1, scrollDirection = +1),
+            statusScrolledDown.state.screen
+        )
         val statusScrolledUp = ShellStateMachine.reduce(statusScrolledDown.state, ShellAction.PressUp, testContext)
-        assertEquals(ShellScreen.AdminStatusView(scrollOffset = 0), statusScrolledUp.state.screen)
+        assertEquals(
+            ShellScreen.AdminStatusView(scrollRequestSeq = 2, scrollDirection = -1),
+            statusScrolledUp.state.screen
+        )
         val backFromStatus = ShellStateMachine.reduce(statusScrolledUp.state, ShellAction.PressRightSoft, testContext)
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), backFromStatus.state.screen)
 

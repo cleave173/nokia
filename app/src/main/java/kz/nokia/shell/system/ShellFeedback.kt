@@ -13,6 +13,7 @@ import android.os.VibratorManager
  */
 interface ShellFeedback {
     fun onKeyPress(digitOrSymbol: Char? = null, isSilentMode: Boolean = false)
+    fun onLongPressConfirm() {}
     fun release() {}
 
     object NoOp : ShellFeedback {
@@ -40,19 +41,23 @@ class AndroidShellFeedback(context: Context) : ShellFeedback {
     private var toneInitFailed = false
 
     override fun onKeyPress(digitOrSymbol: Char?, isSilentMode: Boolean) {
-        triggerVibration()
+        triggerVibration(KEY_VIBRATION_MS)
         if (!isSilentMode) {
             playKeyTone(digitOrSymbol)
         }
     }
 
-    private fun triggerVibration() {
+    override fun onLongPressConfirm() {
+        triggerVibration(LONG_PRESS_VIBRATION_MS)
+    }
+
+    private fun triggerVibration(durationMs: Long) {
         try {
             val vib = vibrator ?: return
             if (!vib.hasVibrator()) return
             vib.vibrate(
                 VibrationEffect.createOneShot(
-                    KEY_VIBRATION_MS,
+                    durationMs,
                     VibrationEffect.DEFAULT_AMPLITUDE
                 )
             )
@@ -113,6 +118,7 @@ class AndroidShellFeedback(context: Context) : ShellFeedback {
 
     private companion object {
         const val KEY_VIBRATION_MS = 18L
+        const val LONG_PRESS_VIBRATION_MS = 35L
         const val KEY_TONE_VOLUME = 24
         const val DIGIT_TONE_MS = 45
         const val NAV_TONE_MS = 28

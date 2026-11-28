@@ -21,10 +21,26 @@ fun NokiaShellScreen(
     state: ShellUiState,
     onAction: (ShellAction) -> Unit,
     onKeyTouchDown: (Char?) -> Unit,
-    loadPhotoBitmap: suspend (String) -> Bitmap? = { null },
+    getCachedPhotoBitmap: (String, Int) -> Bitmap? = { _, _ -> null },
+    loadPhotoBitmap: suspend (String, Int) -> Bitmap? = { _, _ -> null },
     onPhotoSaved: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val activeScreen = state.screen
+    if (activeScreen is ShellScreen.PhotosGallery && activeScreen.isFullscreen) {
+        FullscreenPhotoViewer(
+            photosState = state.photosState,
+            selectedIndex = activeScreen.selectedIndex,
+            getCachedBitmap = { uri -> getCachedPhotoBitmap(uri, 1600) },
+            loadBitmap = { uri -> loadPhotoBitmap(uri, 1600) },
+            onPrevClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeft) },
+            onNextClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRight) },
+            onExitClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
+            modifier = modifier
+        )
+        return
+    }
+
     NokiaHardwareFrame(
         network = state.network,
         battery = state.battery,
@@ -76,9 +92,10 @@ fun NokiaShellScreen(
                 contactsState = state.contactsState,
                 selectedIndex = screen.selectedIndex,
                 speedDialAssignments = state.speedDialAssignments,
-                onCallContact = { idx ->
+                onRowTap = { idx ->
                     dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.TapContact(idx))
                 },
+                onCallSelectedClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
                 onOpenDetail = { idx ->
                     dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.OpenContactDetail(idx))
                 },
@@ -88,7 +105,8 @@ fun NokiaShellScreen(
 
             is ShellScreen.ContactDetail -> ContactDetailLcdContent(
                 contactsState = state.contactsState,
-                contactIndex = screen.contactIndex,
+                contactId = screen.contactId,
+                speedDialNotice = screen.speedDialNotice,
                 speedDialAssignments = state.speedDialAssignments,
                 onCallClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
@@ -98,9 +116,10 @@ fun NokiaShellScreen(
             is ShellScreen.CallLogList -> CallLogLcdContent(
                 callLogState = state.callLogState,
                 selectedIndex = screen.selectedIndex,
-                onCallEntry = { idx ->
+                onRowTap = { idx ->
                     dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.TapCallLogEntry(idx))
                 },
+                onCallSelectedClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
                 modifier = Modifier.weight(1f)
             )
@@ -117,8 +136,9 @@ fun NokiaShellScreen(
 
             is ShellScreen.MessageDetail -> MessageDetailLcdContent(
                 smsState = state.smsState,
-                messageIndex = screen.messageIndex,
-                scrollOffset = screen.scrollOffset,
+                messageId = screen.messageId,
+                scrollRequestSeq = screen.scrollRequestSeq,
+                scrollDirection = screen.scrollDirection,
                 onCallSenderClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
                 modifier = Modifier.weight(1f)
@@ -151,7 +171,8 @@ fun NokiaShellScreen(
                 photosState = state.photosState,
                 selectedIndex = screen.selectedIndex,
                 isFullscreen = screen.isFullscreen,
-                loadBitmap = loadPhotoBitmap,
+                getCachedBitmap = { uri -> getCachedPhotoBitmap(uri, 960) },
+                loadBitmap = { uri -> loadPhotoBitmap(uri, 960) },
                 onToggleFullscreen = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.TogglePhotoFullscreen) },
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
                 modifier = Modifier.weight(1f)
@@ -190,7 +211,8 @@ fun NokiaShellScreen(
 
             is ShellScreen.AdminStatusView -> AdminStatusLcdContent(
                 status = state.kioskStatus,
-                scrollOffset = screen.scrollOffset,
+                scrollRequestSeq = screen.scrollRequestSeq,
+                scrollDirection = screen.scrollDirection,
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },
                 modifier = Modifier.weight(1f)
             )

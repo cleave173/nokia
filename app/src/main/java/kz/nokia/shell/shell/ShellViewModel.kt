@@ -214,10 +214,21 @@ class ShellViewModel(
 
         val context = buildReduceContext()
         var pendingEffect: ShellEffect? = null
+        var previousState: ShellNavState? = null
+        var nextState: ShellNavState? = null
         navState.update { current ->
+            previousState = current
             val result = ShellStateMachine.reduce(current, action, context)
             pendingEffect = result.effect
+            nextState = result.state
             result.state
+        }
+
+        if (emitFeedback &&
+            (action is ShellAction.LongPressDigit || action is ShellAction.LongPressRightSoft) &&
+            (pendingEffect != null || previousState != nextState)
+        ) {
+            feedback.onLongPressConfirm()
         }
 
         pendingEffect?.let { executeEffect(it) }
@@ -261,12 +272,21 @@ class ShellViewModel(
             callLogCount = callLog.size,
             smsCount = sms.size,
             photosCount = photos.size,
+            contactIdAt = { idx -> contacts.getOrNull(idx)?.id },
             contactPhoneAt = { idx -> contacts.getOrNull(idx)?.phone },
+            contactPhoneById = { id -> contacts.firstOrNull { it.id == id }?.phone },
+            contactIndexById = { id -> contacts.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
             callLogNumberAt = { idx -> callLog.getOrNull(idx)?.rawNumber },
+            messageIdAt = { idx -> sms.getOrNull(idx)?.id },
             smsSenderPhoneAt = { idx ->
                 val item = sms.getOrNull(idx)
                 if (item != null && item.isNumericSender) item.rawAddress else null
             },
+            smsSenderPhoneById = { id ->
+                val item = sms.firstOrNull { it.id == id }
+                if (item != null && item.isNumericSender) item.rawAddress else null
+            },
+            messageIndexById = { id -> sms.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
             speedDialPhoneForDigit = { digit -> speedDialStore.getEntry(digit)?.phone },
             verifyAdminPin = { candidate -> adminPinStore.verify(candidate) }
         )
@@ -313,7 +333,7 @@ class ShellViewModel(
 
             is ShellEffect.ToggleOrAssignSpeedDial -> {
                 val contact = (contactsFlow.value as? ContactsLoadState.Loaded)
-                    ?.contacts?.getOrNull(effect.contactIndex) ?: return
+                    ?.contacts?.firstOrNull { it.id == effect.contactId } ?: return
                 val existingDigitForContact = speedDialStore.findDigitForPhone(contact.phone)
                 if (existingDigitForContact == effect.digit) {
                     speedDialStore.clear(effect.digit)
@@ -323,17 +343,24 @@ class ShellViewModel(
                     }
                     speedDialStore.assign(effect.digit, contact.name, contact.phone)
                 }
+                setContactSpeedDialNotice(effect.contactId, null)
             }
 
             is ShellEffect.ToggleNextSpeedDial -> {
                 val contact = (contactsFlow.value as? ContactsLoadState.Loaded)
-                    ?.contacts?.getOrNull(effect.contactIndex) ?: return
+                    ?.contacts?.firstOrNull { it.id == effect.contactId } ?: return
                 val existingDigit = speedDialStore.findDigitForPhone(contact.phone)
                 if (existingDigit != null) {
                     speedDialStore.clear(existingDigit)
+                    setContactSpeedDialNotice(effect.contactId, null)
                 } else {
-                    val freeDigit = speedDialStore.findNextFreeDigit() ?: '2'
-                    speedDialStore.assign(freeDigit, contact.name, contact.phone)
+                    val freeDigit = speedDialStore.findNextFreeDigit()
+                    if (freeDigit != null) {
+                        speedDialStore.assign(freeDigit, contact.name, contact.phone)
+                        setContactSpeedDialNotice(effect.contactId, null)
+                    } else {
+                        setContactSpeedDialNotice(effect.contactId, "Все слоты 2–9 заняты")
+                    }
                 }
             }
 
@@ -406,6 +433,17 @@ class ShellViewModel(
         }
     }
 
+    private fun setContactSpeedDialNotice(contactId: Long, notice: String?) {
+        navState.update { current ->
+            val screen = current.screen
+            if (screen is ShellScreen.ContactDetail && screen.contactId == contactId) {
+                current.copy(screen = screen.copy(speedDialNotice = notice))
+            } else {
+                current
+            }
+        }
+    }
+
     private fun enrichScreenWithData(screen: ShellScreen, data: DataSnapshot): ShellScreen {
         val loadedContacts = (data.contacts as? ContactsLoadState.Loaded)?.contacts.orEmpty()
         val loadedCalls = (data.callLog as? CallLogLoadState.Loaded)?.entries.orEmpty()
@@ -421,6 +459,10 @@ class ShellViewModel(
                 if (loadedContacts.isEmpty()) screen.copy(selectedIndex = 0)
                 else screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedContacts.lastIndex))
             }
+            is ShellScreen.ContactDetail -> {
+                val updatedIdx = loadedContacts.indexOfFirst { it.id == screen.contactId }
+                if (updatedIdx >= 0) screen.copy(returnIndex = updatedIdx) else screen
+            }
             is ShellScreen.CallLogList -> {
                 if (loadedCalls.isEmpty()) screen.copy(selectedIndex = 0)
                 else screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedCalls.lastIndex))
@@ -428,6 +470,10 @@ class ShellViewModel(
             is ShellScreen.MessagesList -> {
                 if (loadedSms.isEmpty()) screen.copy(selectedIndex = 0)
                 else screen.copy(selectedIndex = screen.selectedIndex.coerceIn(0, loadedSms.lastIndex))
+            }
+            is ShellScreen.MessageDetail -> {
+                val updatedIdx = loadedSms.indexOfFirst { it.id == screen.messageId }
+                if (updatedIdx >= 0) screen.copy(returnIndex = updatedIdx) else screen
             }
             is ShellScreen.PhotosGallery -> {
                 if (loadedPhotos.isEmpty()) screen.copy(selectedIndex = 0, isFullscreen = false)

@@ -1,26 +1,33 @@
 package kz.nokia.shell.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -31,8 +38,7 @@ import kz.nokia.shell.shell.NokiaMenuItem
 import kz.nokia.shell.shell.ShellScreen
 import kz.nokia.shell.system.ClockState
 import kz.nokia.shell.ui.theme.NokiaColors
-import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Главный экран LCD: крупные 24ч часы, русская дата и софт-подписи «Меню / Контакты».
@@ -154,7 +160,7 @@ fun DialerLcdContent(
 }
 
 /**
- * Меню Nokia из 7 пунктов в строгом порядке, с инверсией активной строки и поддержкой касаний.
+ * Меню Nokia из 7 пунктов в строгом порядке, с инверсией активной строки и прокруткой касанием.
  */
 @Composable
 fun MenuLcdContent(
@@ -166,64 +172,135 @@ fun MenuLcdContent(
     modifier: Modifier = Modifier
 ) {
     val items = NokiaMenuItem.entries
-    val visibleCount = min(4, items.size)
-    val start = max(0, min(selectedIndex - 1, items.size - visibleCount))
-    val visibleItems = items.subList(start, start + visibleCount)
+    val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
 
     Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.Center
-        ) {
-            for ((offset, item) in visibleItems.withIndex()) {
-                val idx = start + offset
-                val active = idx == selectedIndex
-                val suffix = if (item == NokiaMenuItem.FLASHLIGHT && isFlashlightOn) " [ВКЛ]" else ""
+        NokiaLcdLazyList(
+            itemCount = items.size,
+            selectedIndex = safeIndex,
+            modifier = Modifier.weight(1f)
+        ) { idx ->
+            val item = items[idx]
+            val active = idx == safeIndex
+            val suffix = if (item == NokiaMenuItem.FLASHLIGHT && isFlashlightOn) " [ВКЛ]" else ""
+            val textColor = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 1.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            if (active) NokiaColors.LcdInkPrimary else NokiaColors.LcdBackground
-                        )
-                        .clickable { onPickItem(idx) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val textColor = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
-                    Text(
-                        text = "${item.number}.",
-                        color = textColor,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.width(20.dp)
-                    )
-                    Text(
-                        text = "${item.title}$suffix",
-                        color = textColor,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            NokiaLcdSelectableRow(
+                active = active,
+                onClick = { onPickItem(idx) }
+            ) {
+                Text(
+                    text = "${item.number}.",
+                    color = textColor,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.width(22.dp)
+                )
+                Text(
+                    text = "${item.title}$suffix",
+                    color = textColor,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
         LcdSoftBar(
             leftLabel = "Выбрать",
             onLeftClick = onSelectClick,
-            centerLabel = "${selectedIndex + 1}/${items.size}",
+            centerLabel = "${safeIndex + 1}/${items.size}",
             rightLabel = "Назад",
             onRightClick = onBackClick
         )
+    }
+}
+
+/**
+ * Прокручиваемый касанием и кнопками D-Pad список для LCD-экрана Nokia.
+ */
+@Composable
+fun NokiaLcdLazyList(
+    itemCount: Int,
+    selectedIndex: Int,
+    modifier: Modifier = Modifier,
+    itemContent: @Composable (Int) -> Unit
+) {
+    val safeIndex = selectedIndex.coerceIn(0, (itemCount - 1).coerceAtLeast(0))
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(safeIndex, itemCount) {
+        if (itemCount <= 0) return@LaunchedEffect
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val fullyVisible = visible.any {
+            it.index == safeIndex &&
+                it.offset >= 0 &&
+                it.offset + it.size <= listState.layoutInfo.viewportEndOffset
+        }
+        if (!fullyVisible) {
+            listState.animateScrollToItem((safeIndex - 1).coerceAtLeast(0))
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        items(count = itemCount, key = { it }) { idx ->
+            itemContent(idx)
+        }
+    }
+}
+
+/**
+ * Стандартная строка LCD-списка с инверсией активного пункта.
+ */
+@Composable
+fun NokiaLcdSelectableRow(
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+    content: @Composable RowScope.() -> Unit
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (active) NokiaColors.LcdInkPrimary else NokiaColors.LcdBackground)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = horizontalArrangement,
+        content = content
+    )
+}
+
+/**
+ * Синхронный пошаговый скролл в dp для текстовых экранов при нажатии ▲▼.
+ */
+@Composable
+fun NokiaDpScrollEffect(
+    scrollState: ScrollState,
+    scrollRequestSeq: Int,
+    scrollDirection: Int,
+    stepDp: Int = 44
+) {
+    val density = LocalDensity.current
+    LaunchedEffect(scrollRequestSeq) {
+        if (scrollRequestSeq <= 0 || scrollDirection == 0) return@LaunchedEffect
+        val stepPx = with(density) { stepDp.dp.toPx() }
+        val target = (scrollState.value + stepPx * scrollDirection)
+            .roundToInt()
+            .coerceIn(0, scrollState.maxValue)
+        scrollState.animateScrollTo(target)
     }
 }
 
@@ -248,7 +325,7 @@ fun LcdSoftBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(NokiaColors.LcdSoftBarBg)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(

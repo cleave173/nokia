@@ -138,8 +138,11 @@ class MainActivity : ComponentActivity() {
                     onKeyTouchDown = { symbol ->
                         viewModel.emitKeyTouchFeedback(symbol)
                     },
-                    loadPhotoBitmap = { uriString ->
-                        app.photosRepository.loadPreviewBitmap(uriString)
+                    getCachedPhotoBitmap = { uriString, maxDimensionPx ->
+                        app.photosRepository.getCachedPreviewBitmap(uriString, maxDimensionPx)
+                    },
+                    loadPhotoBitmap = { uriString, maxDimensionPx ->
+                        app.photosRepository.loadPreviewBitmap(uriString, maxDimensionPx)
                     },
                     onPhotoSaved = {
                         viewModel.onPhotoSavedToGallery()

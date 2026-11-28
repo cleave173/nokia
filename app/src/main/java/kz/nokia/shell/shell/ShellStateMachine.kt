@@ -9,9 +9,15 @@ data class ShellReduceContext(
     val callLogCount: Int = 0,
     val smsCount: Int = 0,
     val photosCount: Int = 0,
+    val contactIdAt: (Int) -> Long? = { idx -> if (idx in 0 until contactsCount) idx.toLong() + 1L else null },
     val contactPhoneAt: (Int) -> String? = { null },
+    val contactPhoneById: (Long) -> String? = { id -> contactPhoneAt((id - 1L).toInt()) },
+    val contactIndexById: (Long) -> Int? = { null },
     val callLogNumberAt: (Int) -> String? = { null },
+    val messageIdAt: (Int) -> Long? = { idx -> if (idx in 0 until smsCount) idx.toLong() + 1L else null },
     val smsSenderPhoneAt: (Int) -> String? = { null },
+    val smsSenderPhoneById: (Long) -> String? = { id -> smsSenderPhoneAt((id - 1L).toInt()) },
+    val messageIndexById: (Long) -> Int? = { null },
     val speedDialPhoneForDigit: (Char) -> String? = { null },
     val verifyAdminPin: (String) -> Boolean = { it == AdminPinValidator.DEFAULT_PIN }
 )
@@ -41,8 +47,8 @@ object ShellStateMachine {
             is ShellAction.PressDigit -> handleDigitPress(state, action.symbol)
             is ShellAction.LongPressDigit -> handleDigitLongPress(state, action.symbol, context)
             ShellAction.PressLeftSoft -> handleLeftSoft(state, context)
-            ShellAction.PressRightSoft -> handleRightSoft(state)
-            ShellAction.LongPressRightSoft -> handleLongRightSoft(state)
+            ShellAction.PressRightSoft -> handleRightSoft(state, context)
+            ShellAction.LongPressRightSoft -> handleLongRightSoft(state, context)
             ShellAction.PressOk -> handleOk(state, context)
             ShellAction.PressUp -> handleUp(state, context)
             ShellAction.PressDown -> handleDown(state, context)
@@ -50,11 +56,11 @@ object ShellStateMachine {
             ShellAction.PressRight -> handleRight(state, context)
             ShellAction.PressGreenCall -> handleGreenCall(state, context)
             ShellAction.PressRed -> handleRed(state)
-            ShellAction.PressSystemBack -> handleSystemBack(state)
+            ShellAction.PressSystemBack -> handleSystemBack(state, context)
             is ShellAction.TapMenuItem -> openMenuItem(state, action.index)
-            is ShellAction.TapContact -> callContactAt(state, action.index, context)
+            is ShellAction.TapContact -> handleTapContact(state, action.index, context)
             is ShellAction.OpenContactDetail -> openContactDetail(state, action.index, context)
-            is ShellAction.TapCallLogEntry -> callLogEntryAt(state, action.index, context)
+            is ShellAction.TapCallLogEntry -> handleTapCallLogEntry(state, action.index, context)
             is ShellAction.TapSmsItem -> openMessageDetail(state, action.index, context)
             is ShellAction.TapServiceMenuItem -> activateServiceMenuItem(state, action.index)
             ShellAction.CapturePhoto -> triggerCameraCapture(state)
@@ -93,8 +99,8 @@ object ShellStateMachine {
             is ShellScreen.ContactDetail -> {
                 if (SpeedDialStore.isValidDigit(symbol)) {
                     ShellReduceResult(
-                        state = state,
-                        effect = ShellEffect.ToggleOrAssignSpeedDial(symbol, screen.contactIndex)
+                        state = state.copy(screen = screen.copy(speedDialNotice = null)),
+                        effect = ShellEffect.ToggleOrAssignSpeedDial(symbol, screen.contactId)
                     )
                 } else {
                     ShellReduceResult(state)
@@ -198,10 +204,10 @@ object ShellStateMachine {
             is ShellScreen.Menu -> openMenuItem(state, screen.selectedIndex)
             is ShellScreen.Dialer -> initiateCallFromDialer(state, screen)
             is ShellScreen.ContactsList -> callContactAt(state, screen.selectedIndex, context)
-            is ShellScreen.ContactDetail -> callContactAt(state, screen.contactIndex, context)
+            is ShellScreen.ContactDetail -> callContactById(state, screen.contactId, context)
             is ShellScreen.CallLogList -> callLogEntryAt(state, screen.selectedIndex, context)
             is ShellScreen.MessagesList -> openMessageDetail(state, screen.selectedIndex, context)
-            is ShellScreen.MessageDetail -> callSmsSenderAt(state, screen.messageIndex, context)
+            is ShellScreen.MessageDetail -> callSmsSenderById(state, screen.messageId, context)
             is ShellScreen.FlashlightControl -> ShellReduceResult(state, ShellEffect.ToggleFlashlight)
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
             is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
@@ -215,7 +221,10 @@ object ShellStateMachine {
         }
     }
 
-    private fun handleRightSoft(state: ShellNavState): ShellReduceResult {
+    private fun handleRightSoft(
+        state: ShellNavState,
+        context: ShellReduceContext
+    ): ShellReduceResult {
         return when (val screen = state.screen) {
             ShellScreen.Home -> ShellReduceResult(
                 state = state.copy(screen = ShellScreen.ContactsList(selectedIndex = 0, returnToMenu = false)),
@@ -229,7 +238,7 @@ object ShellStateMachine {
             is ShellScreen.ContactDetail -> ShellReduceResult(
                 state.copy(
                     screen = ShellScreen.ContactsList(
-                        selectedIndex = screen.contactIndex,
+                        selectedIndex = context.contactIndexById(screen.contactId) ?: screen.returnIndex,
                         returnToMenu = screen.returnToMenu
                     )
                 )
@@ -242,7 +251,7 @@ object ShellStateMachine {
             is ShellScreen.MessageDetail -> ShellReduceResult(
                 state.copy(
                     screen = ShellScreen.MessagesList(
-                        selectedIndex = screen.messageIndex,
+                        selectedIndex = context.messageIndexById(screen.messageId) ?: screen.returnIndex,
                         returnToMenu = screen.returnToMenu
                     )
                 )
@@ -304,14 +313,17 @@ object ShellStateMachine {
         }
     }
 
-    private fun handleLongRightSoft(state: ShellNavState): ShellReduceResult {
+    private fun handleLongRightSoft(
+        state: ShellNavState,
+        context: ShellReduceContext
+    ): ShellReduceResult {
         return when (state.screen) {
             is ShellScreen.Dialer,
             is ShellScreen.AdminPinPrompt -> ShellReduceResult(state.copy(screen = ShellScreen.Home))
             is ShellScreen.AdminPinChange -> ShellReduceResult(
                 state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.CHANGE_PIN.ordinal))
             )
-            else -> handleRightSoft(state)
+            else -> handleRightSoft(state, context)
         }
     }
 
@@ -325,12 +337,12 @@ object ShellStateMachine {
             is ShellScreen.Dialer -> initiateCallFromDialer(state, screen)
             is ShellScreen.ContactsList -> callContactAt(state, screen.selectedIndex, context)
             is ShellScreen.ContactDetail -> ShellReduceResult(
-                state = state,
-                effect = ShellEffect.ToggleNextSpeedDial(screen.contactIndex)
+                state = state.copy(screen = screen.copy(speedDialNotice = null)),
+                effect = ShellEffect.ToggleNextSpeedDial(screen.contactId)
             )
             is ShellScreen.CallLogList -> callLogEntryAt(state, screen.selectedIndex, context)
             is ShellScreen.MessagesList -> openMessageDetail(state, screen.selectedIndex, context)
-            is ShellScreen.MessageDetail -> callSmsSenderAt(state, screen.messageIndex, context)
+            is ShellScreen.MessageDetail -> callSmsSenderById(state, screen.messageId, context)
             is ShellScreen.FlashlightControl -> ShellReduceResult(state, ShellEffect.ToggleFlashlight)
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
             is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
@@ -379,8 +391,14 @@ object ShellStateMachine {
                 } ?: ShellReduceResult(state)
             }
             is ShellScreen.MessageDetail -> {
-                val nextScroll = (screen.scrollOffset - 1).coerceAtLeast(0)
-                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = nextScroll)))
+                ShellReduceResult(
+                    state.copy(
+                        screen = screen.copy(
+                            scrollRequestSeq = screen.scrollRequestSeq + 1,
+                            scrollDirection = -1
+                        )
+                    )
+                )
             }
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmMinute(+1))
             is ShellScreen.PhotosGallery -> {
@@ -389,12 +407,24 @@ object ShellStateMachine {
                 } ?: ShellReduceResult(state)
             }
             is ShellScreen.UssdResult -> {
-                val nextScroll = (screen.scrollOffset - 1).coerceAtLeast(0)
-                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = nextScroll)))
+                ShellReduceResult(
+                    state.copy(
+                        screen = screen.copy(
+                            scrollRequestSeq = screen.scrollRequestSeq + 1,
+                            scrollDirection = -1
+                        )
+                    )
+                )
             }
             is ShellScreen.AdminStatusView -> {
-                val nextScroll = (screen.scrollOffset - 1).coerceAtLeast(0)
-                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = nextScroll)))
+                ShellReduceResult(
+                    state.copy(
+                        screen = screen.copy(
+                            scrollRequestSeq = screen.scrollRequestSeq + 1,
+                            scrollDirection = -1
+                        )
+                    )
+                )
             }
             else -> ShellReduceResult(state)
         }
@@ -435,7 +465,14 @@ object ShellStateMachine {
                 } ?: ShellReduceResult(state)
             }
             is ShellScreen.MessageDetail -> {
-                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = screen.scrollOffset + 1)))
+                ShellReduceResult(
+                    state.copy(
+                        screen = screen.copy(
+                            scrollRequestSeq = screen.scrollRequestSeq + 1,
+                            scrollDirection = +1
+                        )
+                    )
+                )
             }
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmMinute(-1))
             is ShellScreen.PhotosGallery -> {
@@ -444,10 +481,24 @@ object ShellStateMachine {
                 } ?: ShellReduceResult(state)
             }
             is ShellScreen.UssdResult -> {
-                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = screen.scrollOffset + 1)))
+                ShellReduceResult(
+                    state.copy(
+                        screen = screen.copy(
+                            scrollRequestSeq = screen.scrollRequestSeq + 1,
+                            scrollDirection = +1
+                        )
+                    )
+                )
             }
             is ShellScreen.AdminStatusView -> {
-                ShellReduceResult(state.copy(screen = screen.copy(scrollOffset = screen.scrollOffset + 1)))
+                ShellReduceResult(
+                    state.copy(
+                        screen = screen.copy(
+                            scrollRequestSeq = screen.scrollRequestSeq + 1,
+                            scrollDirection = +1
+                        )
+                    )
+                )
             }
             else -> ShellReduceResult(state)
         }
@@ -467,7 +518,7 @@ object ShellStateMachine {
             is ShellScreen.ContactDetail -> ShellReduceResult(
                 state.copy(
                     screen = ShellScreen.ContactsList(
-                        selectedIndex = screen.contactIndex,
+                        selectedIndex = context.contactIndexById(screen.contactId) ?: screen.returnIndex,
                         returnToMenu = screen.returnToMenu
                     )
                 )
@@ -475,7 +526,7 @@ object ShellStateMachine {
             is ShellScreen.MessageDetail -> ShellReduceResult(
                 state.copy(
                     screen = ShellScreen.MessagesList(
-                        selectedIndex = screen.messageIndex,
+                        selectedIndex = context.messageIndexById(screen.messageId) ?: screen.returnIndex,
                         returnToMenu = screen.returnToMenu
                     )
                 )
@@ -551,9 +602,9 @@ object ShellStateMachine {
             )
             is ShellScreen.Dialer -> initiateCallFromDialer(state, screen)
             is ShellScreen.ContactsList -> callContactAt(state, screen.selectedIndex, context)
-            is ShellScreen.ContactDetail -> callContactAt(state, screen.contactIndex, context)
+            is ShellScreen.ContactDetail -> callContactById(state, screen.contactId, context)
             is ShellScreen.CallLogList -> callLogEntryAt(state, screen.selectedIndex, context)
-            is ShellScreen.MessageDetail -> callSmsSenderAt(state, screen.messageIndex, context)
+            is ShellScreen.MessageDetail -> callSmsSenderById(state, screen.messageId, context)
             is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
             else -> ShellReduceResult(state)
         }
@@ -566,14 +617,17 @@ object ShellStateMachine {
         }
     }
 
-    private fun handleSystemBack(state: ShellNavState): ShellReduceResult {
+    private fun handleSystemBack(
+        state: ShellNavState,
+        context: ShellReduceContext
+    ): ShellReduceResult {
         return when (val screen = state.screen) {
             ShellScreen.Home -> ShellReduceResult(state)
             is ShellScreen.ContactsList -> backFromContacts(state, screen.returnToMenu)
             is ShellScreen.ContactDetail -> ShellReduceResult(
                 state.copy(
                     screen = ShellScreen.ContactsList(
-                        selectedIndex = screen.contactIndex,
+                        selectedIndex = context.contactIndexById(screen.contactId) ?: screen.returnIndex,
                         returnToMenu = screen.returnToMenu
                     )
                 )
@@ -583,7 +637,7 @@ object ShellStateMachine {
             is ShellScreen.MessageDetail -> ShellReduceResult(
                 state.copy(
                     screen = ShellScreen.MessagesList(
-                        selectedIndex = screen.messageIndex,
+                        selectedIndex = context.messageIndexById(screen.messageId) ?: screen.returnIndex,
                         returnToMenu = screen.returnToMenu
                     )
                 )
@@ -739,6 +793,36 @@ object ShellStateMachine {
         }
     }
 
+    private fun handleTapContact(
+        state: ShellNavState,
+        index: Int,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        val current = state.screen as? ShellScreen.ContactsList ?: return ShellReduceResult(state)
+        if (context.contactsCount <= 0) return ShellReduceResult(state)
+        val safeIndex = index.coerceIn(0, context.contactsCount - 1)
+        return if (current.selectedIndex == safeIndex) {
+            callContactAt(state, safeIndex, context)
+        } else {
+            ShellReduceResult(state.copy(screen = current.copy(selectedIndex = safeIndex)))
+        }
+    }
+
+    private fun handleTapCallLogEntry(
+        state: ShellNavState,
+        index: Int,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        val current = state.screen as? ShellScreen.CallLogList ?: return ShellReduceResult(state)
+        if (context.callLogCount <= 0) return ShellReduceResult(state)
+        val safeIndex = index.coerceIn(0, context.callLogCount - 1)
+        return if (current.selectedIndex == safeIndex) {
+            callLogEntryAt(state, safeIndex, context)
+        } else {
+            ShellReduceResult(state.copy(screen = current.copy(selectedIndex = safeIndex)))
+        }
+    }
+
     private fun openContactDetail(
         state: ShellNavState,
         index: Int,
@@ -747,10 +831,12 @@ object ShellStateMachine {
         val current = state.screen as? ShellScreen.ContactsList ?: return ShellReduceResult(state)
         if (context.contactsCount <= 0) return ShellReduceResult(state)
         val safeIndex = index.coerceIn(0, context.contactsCount - 1)
+        val contactId = context.contactIdAt(safeIndex) ?: return ShellReduceResult(state)
         return ShellReduceResult(
             state.copy(
                 screen = ShellScreen.ContactDetail(
-                    contactIndex = safeIndex,
+                    contactId = contactId,
+                    returnIndex = safeIndex,
                     returnToMenu = current.returnToMenu
                 )
             )
@@ -765,11 +851,14 @@ object ShellStateMachine {
         val current = state.screen as? ShellScreen.MessagesList ?: return ShellReduceResult(state)
         if (context.smsCount <= 0) return ShellReduceResult(state)
         val safeIndex = index.coerceIn(0, context.smsCount - 1)
+        val messageId = context.messageIdAt(safeIndex) ?: return ShellReduceResult(state)
         return ShellReduceResult(
             state.copy(
                 screen = ShellScreen.MessageDetail(
-                    messageIndex = safeIndex,
-                    scrollOffset = 0,
+                    messageId = messageId,
+                    returnIndex = safeIndex,
+                    scrollRequestSeq = 0,
+                    scrollDirection = 0,
                     returnToMenu = current.returnToMenu
                 )
             )
@@ -788,6 +877,16 @@ object ShellStateMachine {
         return ShellReduceResult(state = state, effect = ShellEffect.PlaceCall(phone))
     }
 
+    private fun callContactById(
+        state: ShellNavState,
+        contactId: Long,
+        context: ShellReduceContext
+    ): ShellReduceResult {
+        val phone = context.contactPhoneById(contactId)?.trim().orEmpty()
+        if (phone.isEmpty()) return ShellReduceResult(state)
+        return ShellReduceResult(state = state, effect = ShellEffect.PlaceCall(phone))
+    }
+
     private fun callLogEntryAt(
         state: ShellNavState,
         index: Int,
@@ -800,14 +899,12 @@ object ShellStateMachine {
         return ShellReduceResult(state = state, effect = ShellEffect.PlaceCall(number))
     }
 
-    private fun callSmsSenderAt(
+    private fun callSmsSenderById(
         state: ShellNavState,
-        index: Int,
+        messageId: Long,
         context: ShellReduceContext
     ): ShellReduceResult {
-        if (context.smsCount <= 0) return ShellReduceResult(state)
-        val safeIndex = index.coerceIn(0, context.smsCount - 1)
-        val phone = context.smsSenderPhoneAt(safeIndex)?.trim().orEmpty()
+        val phone = context.smsSenderPhoneById(messageId)?.trim().orEmpty()
         if (phone.isEmpty()) return ShellReduceResult(state)
         return ShellReduceResult(state = state, effect = ShellEffect.PlaceCall(phone))
     }

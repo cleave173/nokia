@@ -1,10 +1,7 @@
 package kz.nokia.shell.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,14 +9,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -32,8 +26,6 @@ import kz.nokia.shell.data.SpeedDialEntry
 import kz.nokia.shell.phone.KazakhstanPhoneUtils
 import kz.nokia.shell.shell.ShellScreen
 import kz.nokia.shell.ui.theme.NokiaColors
-import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Экран «Контакты» на LCD: 4 видимые строки, инверсия активной, метка быстрого набора `[2..9]`.
@@ -43,7 +35,8 @@ fun ContactsLcdContent(
     contactsState: ContactsLoadState,
     selectedIndex: Int,
     speedDialAssignments: Map<Char, SpeedDialEntry>,
-    onCallContact: (Int) -> Unit,
+    onRowTap: (Int) -> Unit,
+    onCallSelectedClick: () -> Unit,
     onOpenDetail: (Int) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -83,68 +76,53 @@ fun ContactsLcdContent(
             }
 
             val safeIndex = selectedIndex.coerceIn(0, contacts.lastIndex)
-            val visibleCount = min(4, contacts.size)
-            val start = max(0, min(safeIndex - 1, contacts.size - visibleCount))
-            val visible = contacts.subList(start, start + visibleCount)
 
             Column(modifier = modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    for ((offset, contact) in visible.withIndex()) {
-                        val idx = start + offset
-                        val active = idx == safeIndex
-                        val speedDigit = speedDialAssignments.entries.firstOrNull {
-                            KazakhstanPhoneUtils.areEquivalent(it.value.phone, contact.phone)
-                        }?.key
+                NokiaLcdLazyList(
+                    itemCount = contacts.size,
+                    selectedIndex = safeIndex,
+                    modifier = Modifier.weight(1f)
+                ) { idx ->
+                    val contact = contacts[idx]
+                    val active = idx == safeIndex
+                    val speedDigit = speedDialAssignments.entries.firstOrNull {
+                        KazakhstanPhoneUtils.areEquivalent(it.value.phone, contact.phone)
+                    }?.key
+                    val rowText = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
 
-                        val rowBg = if (active) NokiaColors.LcdInkPrimary else NokiaColors.LcdBackground
-                        val rowText = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
-
-                        Row(
+                    NokiaLcdSelectableRow(
+                        active = active,
+                        onClick = { onRowTap(idx) },
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = contact.name,
+                            color = rowText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 1.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(rowBg)
-                                .clickable { onCallContact(idx) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                                .weight(1f)
+                                .padding(end = 6.dp)
+                        )
+                        if (speedDigit != null) {
                             Text(
-                                text = contact.name,
-                                color = rowText,
+                                text = "[$speedDigit]",
+                                color = rowText.copy(alpha = 0.85f),
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 6.dp)
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
                             )
-                            if (speedDigit != null) {
-                                Text(
-                                    text = "[$speedDigit]",
-                                    color = rowText.copy(alpha = 0.85f),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1
-                                )
-                            }
                         }
                     }
                 }
 
                 LcdSoftBar(
                     leftLabel = "Вызов",
-                    onLeftClick = { onCallContact(safeIndex) },
+                    onLeftClick = onCallSelectedClick,
                     centerLabel = "${safeIndex + 1}/${contacts.size}",
                     onCenterClick = { onOpenDetail(safeIndex) },
                     rightLabel = "Назад",
@@ -156,18 +134,19 @@ fun ContactsLcdContent(
 }
 
 /**
- * Карточка контакта с форматированным номером и настройкой быстрого набора (`2–9` или `ОК`).
+ * Карточка контакта (по стабильному ID) с форматированным номером и настройкой быстрого набора (`2–9` или `ОК`).
  */
 @Composable
 fun ContactDetailLcdContent(
     contactsState: ContactsLoadState,
-    contactIndex: Int,
+    contactId: Long,
+    speedDialNotice: String?,
     speedDialAssignments: Map<Char, SpeedDialEntry>,
     onCallClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val contact = (contactsState as? ContactsLoadState.Loaded)?.contacts?.getOrNull(contactIndex)
+    val contact = (contactsState as? ContactsLoadState.Loaded)?.contacts?.firstOrNull { it.id == contactId }
     if (contact == null) {
         LcdSimpleNotice(
             header = "КОНТАКТ",
@@ -197,7 +176,7 @@ fun ContactDetailLcdContent(
                 text = "КОНТАКТ",
                 color = NokiaColors.LcdInkSecondary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 0.8.sp
             )
@@ -234,11 +213,12 @@ fun ContactDetailLcdContent(
                 fontWeight = FontWeight.Black
             )
             Text(
-                text = "Нажмите 2–9 или ОК",
+                text = speedDialNotice ?: "Нажмите 2–9 или ОК",
                 color = NokiaColors.LcdInkSecondary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             )
         }
 
@@ -252,13 +232,14 @@ fun ContactDetailLcdContent(
 }
 
 /**
- * Экран «Вызовы» на LCD: до 50 последних записей с направлением `↙ / ↗ / ✕`, именем и временем.
+ * Экран «Вызовы» на LCD: до 50 последних записей с направлением `↙ / ↗ / ✕`, прокруткой касанием и защитой от случайного звонка.
  */
 @Composable
 fun CallLogLcdContent(
     callLogState: CallLogLoadState,
     selectedIndex: Int,
-    onCallEntry: (Int) -> Unit,
+    onRowTap: (Int) -> Unit,
+    onCallSelectedClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -297,69 +278,55 @@ fun CallLogLcdContent(
             }
 
             val safeIndex = selectedIndex.coerceIn(0, entries.lastIndex)
-            val visibleCount = min(4, entries.size)
-            val start = max(0, min(safeIndex - 1, entries.size - visibleCount))
-            val visible = entries.subList(start, start + visibleCount)
 
             Column(modifier = modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    for ((offset, entry) in visible.withIndex()) {
-                        val idx = start + offset
-                        val active = idx == safeIndex
-                        val rowBg = if (active) NokiaColors.LcdInkPrimary else NokiaColors.LcdBackground
-                        val rowText = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
+                NokiaLcdLazyList(
+                    itemCount = entries.size,
+                    selectedIndex = safeIndex,
+                    modifier = Modifier.weight(1f)
+                ) { idx ->
+                    val entry = entries[idx]
+                    val active = idx == safeIndex
+                    val rowText = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
 
-                        Row(
+                    NokiaLcdSelectableRow(
+                        active = active,
+                        onClick = { onRowTap(idx) }
+                    ) {
+                        Text(
+                            text = entry.direction.symbol,
+                            color = rowText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.width(18.dp)
+                        )
+                        Text(
+                            text = entry.displayName,
+                            color = rowText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 1.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(rowBg)
-                                .clickable { onCallEntry(idx) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = entry.direction.symbol,
-                                color = rowText,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.width(18.dp)
-                            )
-                            Text(
-                                text = entry.displayName,
-                                color = rowText,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 6.dp)
-                            )
-                            Text(
-                                text = entry.formattedTime,
-                                color = rowText.copy(alpha = 0.85f),
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
+                                .weight(1f)
+                                .padding(end = 6.dp)
+                        )
+                        Text(
+                            text = entry.formattedTime,
+                            color = rowText.copy(alpha = 0.85f),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
                 }
 
                 LcdSoftBar(
                     leftLabel = "Вызов",
-                    onLeftClick = { onCallEntry(safeIndex) },
+                    onLeftClick = onCallSelectedClick,
                     centerLabel = "${safeIndex + 1}/${entries.size}",
                     rightLabel = "Назад",
                     onRightClick = onBackClick
@@ -379,11 +346,11 @@ fun UssdResultLcdContent(
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
-
-    LaunchedEffect(screen.scrollOffset) {
-        val target = (screen.scrollOffset * 48).coerceIn(0, scrollState.maxValue)
-        scrollState.animateScrollTo(target)
-    }
+    NokiaDpScrollEffect(
+        scrollState = scrollState,
+        scrollRequestSeq = screen.scrollRequestSeq,
+        scrollDirection = screen.scrollDirection
+    )
 
     Column(modifier = modifier.fillMaxSize()) {
         Column(
