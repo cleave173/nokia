@@ -311,10 +311,10 @@ fun LcdSoftBar(
     onLeftClick: (() -> Unit)?,
     rightLabel: String,
     onRightClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
     onRightLongClick: (() -> Unit)? = null,
     centerLabel: String? = null,
-    onCenterClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onCenterClick: (() -> Unit)? = null
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         HorizontalDivider(

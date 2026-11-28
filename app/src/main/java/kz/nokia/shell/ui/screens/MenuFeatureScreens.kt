@@ -381,11 +381,11 @@ fun PhotosGalleryLcdContent(
     photosState: PhotosLoadState,
     selectedIndex: Int,
     isFullscreen: Boolean,
-    getCachedBitmap: (String) -> Bitmap? = { null },
     loadBitmap: suspend (String) -> Bitmap?,
     onToggleFullscreen: () -> Unit,
     onBackClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    getCachedBitmap: (String) -> Bitmap? = { null }
 ) {
     when (photosState) {
         PhotosLoadState.Loading -> LcdNoticeScreen(
@@ -538,12 +538,12 @@ fun PhotosGalleryLcdContent(
 fun FullscreenPhotoViewer(
     photosState: PhotosLoadState,
     selectedIndex: Int,
-    getCachedBitmap: (String) -> Bitmap? = { null },
     loadBitmap: suspend (String) -> Bitmap?,
     onPrevClick: () -> Unit,
     onNextClick: () -> Unit,
     onExitClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    getCachedBitmap: (String) -> Bitmap? = { null }
 ) {
     val photos = (photosState as? PhotosLoadState.Loaded)?.photos.orEmpty()
     if (photos.isEmpty()) {

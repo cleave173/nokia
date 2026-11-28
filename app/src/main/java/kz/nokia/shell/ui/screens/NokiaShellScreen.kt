@@ -21,10 +21,10 @@ fun NokiaShellScreen(
     state: ShellUiState,
     onAction: (ShellAction) -> Unit,
     onKeyTouchDown: (Char?) -> Unit,
+    modifier: Modifier = Modifier,
     getCachedPhotoBitmap: (String, Int) -> Bitmap? = { _, _ -> null },
     loadPhotoBitmap: suspend (String, Int) -> Bitmap? = { _, _ -> null },
-    onPhotoSaved: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onPhotoSaved: () -> Unit = {}
 ) {
     val activeScreen = state.screen
     if (activeScreen is ShellScreen.PhotosGallery && activeScreen.isFullscreen) {

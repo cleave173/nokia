@@ -409,9 +409,9 @@ private fun OkSapphireButton(
 @Composable
 private fun SoftKeyButton(
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
     onTouchDown: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null
 ) {
     Nokia3dSocketKey(
         modifier = modifier,
