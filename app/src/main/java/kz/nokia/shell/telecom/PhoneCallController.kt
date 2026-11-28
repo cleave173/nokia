@@ -163,6 +163,9 @@ class PhoneCallController(
     }
 
     private fun openSystemDialer(uri: Uri): Boolean {
+        if (telecomManager?.defaultDialerPackage == appContext.packageName) {
+            return false
+        }
         return try {
             val dialIntent = Intent(Intent.ACTION_DIAL, uri).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK

@@ -103,7 +103,10 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         val action = intent.action
         if (action == Intent.ACTION_DIAL || action == Intent.ACTION_VIEW) {
-            val number = intent.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart.orEmpty()
+            val number = intent.data
+                ?.takeIf { it.scheme.equals("tel", ignoreCase = true) }
+                ?.schemeSpecificPart
+                .orEmpty()
             viewModel.dispatch(
                 ShellAction.OpenDialerWithNumber(number),
                 emitFeedback = false

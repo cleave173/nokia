@@ -79,7 +79,7 @@ class CallNotificationHelper(context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
-            .setSilent(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(fullScreenPendingIntent)
 
         if (call.phase == CallPhase.Incoming) {

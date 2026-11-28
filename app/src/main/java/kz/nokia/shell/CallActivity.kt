@@ -2,7 +2,9 @@ package kz.nokia.shell
 
 import android.graphics.Color
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -35,6 +37,7 @@ class CallActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
 
+        configureLockScreenWindow()
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
         proximityController = ProximityWakeLockController(this)
 
@@ -148,5 +151,20 @@ class CallActivity : ComponentActivity() {
     override fun onDestroy() {
         proximityController.release()
         super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureLockScreenWindow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            )
+        }
     }
 }
