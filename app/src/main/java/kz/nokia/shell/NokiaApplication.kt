@@ -4,9 +4,12 @@ import android.app.Application
 import kz.nokia.shell.data.AndroidCallLogRepository
 import kz.nokia.shell.data.AndroidContactsRepository
 import kz.nokia.shell.data.AndroidRingerModeController
+import kz.nokia.shell.data.AndroidSmsRepository
 import kz.nokia.shell.data.SharedPreferencesSpeedDialStore
+import kz.nokia.shell.data.SmsBroadcastReceiver
 import kz.nokia.shell.system.AndroidBatteryMonitor
 import kz.nokia.shell.system.AndroidClockMonitor
+import kz.nokia.shell.system.AndroidFlashlightController
 import kz.nokia.shell.system.AndroidShellFeedback
 import kz.nokia.shell.system.AndroidTelephonyMonitor
 import kz.nokia.shell.telecom.CallNotificationHelper
@@ -31,9 +34,15 @@ class NokiaApplication : Application() {
         private set
     lateinit var callLogRepository: AndroidCallLogRepository
         private set
+    lateinit var smsRepository: AndroidSmsRepository
+        private set
+    lateinit var smsBroadcastReceiver: SmsBroadcastReceiver
+        private set
     lateinit var speedDialStore: SharedPreferencesSpeedDialStore
         private set
     lateinit var ringerModeController: AndroidRingerModeController
+        private set
+    lateinit var flashlightController: AndroidFlashlightController
         private set
 
     lateinit var callStateRepository: CallStateRepository
@@ -54,8 +63,13 @@ class NokiaApplication : Application() {
 
         contactsRepository = AndroidContactsRepository(this)
         callLogRepository = AndroidCallLogRepository(this, contactsRepository)
+        smsRepository = AndroidSmsRepository(this, contactsRepository)
+        smsBroadcastReceiver = SmsBroadcastReceiver(this) {
+            smsRepository.refreshAfterIncomingSms()
+        }
         speedDialStore = SharedPreferencesSpeedDialStore(this)
         ringerModeController = AndroidRingerModeController(this)
+        flashlightController = AndroidFlashlightController(this)
 
         callStateRepository = CallStateRepository()
         callNotificationHelper = CallNotificationHelper(this).apply {
@@ -70,6 +84,7 @@ class NokiaApplication : Application() {
             batteryMonitor.start()
             telephonyMonitor.start()
             clockMonitor.start()
+            smsBroadcastReceiver.start()
         }
         activeMonitorClients++
     }
@@ -82,10 +97,12 @@ class NokiaApplication : Application() {
             batteryMonitor.stop()
             telephonyMonitor.stop()
             clockMonitor.stop()
+            smsBroadcastReceiver.stop()
         }
     }
 
     override fun onTerminate() {
+        flashlightController.release()
         shellFeedback.release()
         super.onTerminate()
     }

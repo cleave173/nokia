@@ -61,6 +61,7 @@ class CallActivity : ComponentActivity() {
                 val activeCall by app.callStateRepository.activeCall.collectAsStateWithLifecycle()
                 val battery by app.batteryMonitor.state.collectAsStateWithLifecycle()
                 val network by app.telephonyMonitor.state.collectAsStateWithLifecycle()
+                val isFlashlightOn by app.flashlightController.isOn.collectAsStateWithLifecycle()
                 val isSilent = app.ringerModeController.isSystemSilent()
 
                 BackHandler(enabled = true) {
@@ -89,7 +90,7 @@ class CallActivity : ComponentActivity() {
                         network = network,
                         battery = battery,
                         isSilentMode = isSilent,
-                        isFlashlightOn = false,
+                        isFlashlightOn = isFlashlightOn,
                         onLeftSoft = {
                             if (isIncoming) app.callStateRepository.answer()
                             else app.callStateRepository.toggleSpeaker()
