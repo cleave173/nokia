@@ -34,6 +34,7 @@ class AndroidTelephonyMonitor(context: Context) {
     val state: StateFlow<NetworkState> = _state.asStateFlow()
 
     private var registered = false
+    private var observedSubscriptionId: Int? = null
     private var observedTelephony: TelephonyManager? = null
     private var telephonyCallback: Any? = null
     private var legacyListener: Any? = null
@@ -75,8 +76,9 @@ class AndroidTelephonyMonitor(context: Context) {
     }
 
     fun refresh() {
-        val activeTelephony = resolveActiveTelephonyManager()
-        rebindListenerIfNeeded(activeTelephony)
+        val activeSubId = resolveActiveSubscriptionId()
+        val activeTelephony = resolveTelephonyForSubscription(activeSubId)
+        rebindListenerIfNeeded(activeSubId, activeTelephony)
 
         if (isAirplaneModeOn()) {
             _state.value = NetworkState(
@@ -118,15 +120,19 @@ class AndroidTelephonyMonitor(context: Context) {
         )
     }
 
-    private fun resolveActiveTelephonyManager(): TelephonyManager? {
-        val tm = baseTelephony ?: return null
+    fun activeSubscriptionId(): Int = resolveActiveSubscriptionId()
+
+    fun activeTelephonyManager(): TelephonyManager? =
+        resolveTelephonyForSubscription(resolveActiveSubscriptionId())
+
+    private fun resolveActiveSubscriptionId(): Int {
         if (!hasReadPhoneStatePermission()) {
-            return tm
+            return SubscriptionManager.INVALID_SUBSCRIPTION_ID
         }
 
         return try {
             val defaultVoiceSub = SubscriptionManager.getDefaultVoiceSubscriptionId()
-            val candidateSub = when {
+            when {
                 defaultVoiceSub != SubscriptionManager.INVALID_SUBSCRIPTION_ID -> defaultVoiceSub
                 else -> {
                     val defaultSub = SubscriptionManager.getDefaultSubscriptionId()
@@ -140,12 +146,18 @@ class AndroidTelephonyMonitor(context: Context) {
                     }
                 }
             }
+        } catch (_: SecurityException) {
+            SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        }
+    }
 
-            if (candidateSub != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
-                tm.createForSubscriptionId(candidateSub)
-            } else {
-                tm
-            }
+    private fun resolveTelephonyForSubscription(subId: Int): TelephonyManager? {
+        val tm = baseTelephony ?: return null
+        if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID || !hasReadPhoneStatePermission()) {
+            return tm
+        }
+        return try {
+            tm.createForSubscriptionId(subId)
         } catch (_: SecurityException) {
             tm
         }
@@ -200,11 +212,17 @@ class AndroidTelephonyMonitor(context: Context) {
             Manifest.permission.READ_PHONE_STATE
         ) == PackageManager.PERMISSION_GRANTED
 
-    private fun rebindListenerIfNeeded(tm: TelephonyManager?) {
-        if (tm === observedTelephony) return
+    private fun rebindListenerIfNeeded(subId: Int, tm: TelephonyManager?) {
+        if (tm == null) {
+            unregisterTelephonyListener()
+            return
+        }
+        if (observedTelephony != null && observedSubscriptionId == subId) {
+            return
+        }
         unregisterTelephonyListener()
-        if (tm == null) return
 
+        observedSubscriptionId = subId
         observedTelephony = tm
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -275,6 +293,7 @@ class AndroidTelephonyMonitor(context: Context) {
             telephonyCallback = null
             legacyListener = null
             observedTelephony = null
+            observedSubscriptionId = null
         }
     }
 }

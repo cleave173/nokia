@@ -60,7 +60,7 @@ class ShellStateMachineTest {
         state = ShellStateMachine.reduce(state, ShellAction.PressDown)
         assertEquals(ShellScreen.Menu(0), state.screen)
 
-        // Step down to item 4 (Фонарик, index 3), open it, and return back to Menu on item 4
+        // Step down to item 4 (Фонарик, index 3), open it, and step back to Menu via RightSoft / SystemBack
         state = dispatchAll(
             ShellAction.PressDown,
             ShellAction.PressDown,
@@ -73,10 +73,15 @@ class ShellStateMachineTest {
             state.screen
         )
 
-        state = ShellStateMachine.reduce(state, ShellAction.PressRed)
+        state = ShellStateMachine.reduce(state, ShellAction.PressRightSoft)
         assertEquals(ShellScreen.Menu(3), state.screen)
 
-        // Red again returns to Home
+        // Open item again and verify PressSystemBack returns to Menu while PressRed goes straight to Home
+        state = ShellStateMachine.reduce(state, ShellAction.PressOk)
+        state = ShellStateMachine.reduce(state, ShellAction.PressSystemBack)
+        assertEquals(ShellScreen.Menu(3), state.screen)
+
+        state = ShellStateMachine.reduce(state, ShellAction.PressOk)
         state = ShellStateMachine.reduce(state, ShellAction.PressRed)
         assertEquals(ShellScreen.Home, state.screen)
     }
@@ -117,12 +122,8 @@ class ShellStateMachineTest {
         state = ShellStateMachine.reduce(state, ShellAction.PressRightSoft)
         assertEquals(ShellScreen.Dialer("87"), state.screen)
 
-        // Long press right soft clears entire input
+        // Long press right soft clears input and returns to Home
         state = ShellStateMachine.reduce(state, ShellAction.LongPressRightSoft)
-        assertEquals(ShellScreen.Dialer(""), state.screen)
-
-        // Right soft when empty returns to Home
-        state = ShellStateMachine.reduce(state, ShellAction.PressRightSoft)
         assertEquals(ShellScreen.Home, state.screen)
 
         // Deleting last single digit returns directly to Home
@@ -143,13 +144,6 @@ class ShellStateMachineTest {
         val dialer = fromHome.screen as ShellScreen.Dialer
         assertEquals("+7701", dialer.rawInput)
         assertEquals("+7 701", dialer.formattedInput)
-
-        val clearedThenPlus = dispatchAll(
-            ShellAction.PressDigit('8'),
-            ShellAction.LongPressRightSoft,
-            ShellAction.LongPressDigit('0')
-        )
-        assertEquals(ShellScreen.Dialer("+"), clearedThenPlus.screen)
     }
 
     @Test

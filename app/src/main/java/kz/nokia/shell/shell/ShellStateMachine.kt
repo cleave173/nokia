@@ -26,8 +26,8 @@ object ShellStateMachine {
             ShellAction.PressLeft -> handleLeft(state)
             ShellAction.PressRight -> handleRight(state)
             ShellAction.PressGreenCall -> handleGreenCall(state)
-            ShellAction.PressRed,
-            ShellAction.PressSystemBack -> handleRedOrBack(state)
+            ShellAction.PressRed -> handleRed(state)
+            ShellAction.PressSystemBack -> handleSystemBack(state)
             is ShellAction.TapMenuItem -> handleTapMenuItem(state, action.index)
         }
     }
@@ -124,8 +124,8 @@ object ShellStateMachine {
     }
 
     private fun handleLongRightSoft(state: ShellNavState): ShellNavState {
-        return when (val screen = state.screen) {
-            is ShellScreen.Dialer -> state.copy(screen = screen.copy(rawInput = "", matchedContactName = null))
+        return when (state.screen) {
+            is ShellScreen.Dialer -> state.copy(screen = ShellScreen.Home)
             else -> handleRightSoft(state)
         }
     }
@@ -214,7 +214,14 @@ object ShellStateMachine {
         }
     }
 
-    private fun handleRedOrBack(state: ShellNavState): ShellNavState {
+    private fun handleRed(state: ShellNavState): ShellNavState {
+        return when (state.screen) {
+            ShellScreen.Home -> state
+            else -> state.copy(screen = ShellScreen.Home)
+        }
+    }
+
+    private fun handleSystemBack(state: ShellNavState): ShellNavState {
         return when (val screen = state.screen) {
             ShellScreen.Home -> state
             is ShellScreen.SectionPlaceholder -> backFromPlaceholder(state, screen)

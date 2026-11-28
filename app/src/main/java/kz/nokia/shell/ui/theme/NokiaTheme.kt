@@ -7,8 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Density
 
 /**
  * Точная цветовая палитра эталона B1.1 («Графит + Хром»).
@@ -93,10 +95,16 @@ private val NokiaDarkColorScheme = darkColorScheme(
 
 @Composable
 fun NokiaShellTheme(content: @Composable () -> Unit) {
+    val currentDensity = LocalDensity.current
+    val clampedDensity = Density(
+        density = currentDensity.density,
+        fontScale = currentDensity.fontScale.coerceIn(1.0f, 1.12f)
+    )
     MaterialTheme(
         colorScheme = NokiaDarkColorScheme
     ) {
         CompositionLocalProvider(
+            LocalDensity provides clampedDensity,
             LocalTextStyle provides TextStyle(
                 fontFamily = FontFamily.Monospace
             ),
