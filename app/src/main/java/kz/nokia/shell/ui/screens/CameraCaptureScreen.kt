@@ -42,8 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
 import kz.nokia.shell.ui.theme.NokiaColors
@@ -154,20 +152,8 @@ fun CameraCaptureLcdContent(
         }
         providerFuture.addListener(bindListener, executor)
 
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                try {
-                    cameraProvider?.unbindAll()
-                } catch (_: RuntimeException) {
-                    // Ignore unbind errors during stop.
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-
         onDispose {
             disposed = true
-            lifecycleOwner.lifecycle.removeObserver(observer)
             try {
                 cameraProvider?.unbindAll()
                 if (providerFuture.isDone) {
