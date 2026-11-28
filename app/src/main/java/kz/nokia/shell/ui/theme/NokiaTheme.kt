@@ -7,7 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 
@@ -99,8 +98,7 @@ fun NokiaShellTheme(content: @Composable () -> Unit) {
     ) {
         CompositionLocalProvider(
             LocalTextStyle provides TextStyle(
-                fontFamily = FontFamily.Monospace,
-                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                fontFamily = FontFamily.Monospace
             ),
             content = content
         )

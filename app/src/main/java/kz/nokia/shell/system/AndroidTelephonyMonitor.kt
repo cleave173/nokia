@@ -9,7 +9,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import android.telephony.PhoneStateListener
 import android.telephony.ServiceState
 import android.telephony.SignalStrength
 import android.telephony.SubscriptionManager
@@ -223,25 +222,7 @@ class AndroidTelephonyMonitor(context: Context) {
                 tm.registerTelephonyCallback(appContext.mainExecutor, callback)
                 telephonyCallback = callback
             } else {
-                @Suppress("DEPRECATION")
-                val listener = object : PhoneStateListener() {
-                    @Deprecated("Deprecated in Java")
-                    override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) {
-                        refresh()
-                    }
-
-                    @Deprecated("Deprecated in Java")
-                    override fun onServiceStateChanged(serviceState: ServiceState?) {
-                        refresh()
-                    }
-                }
-                @Suppress("DEPRECATION")
-                tm.listen(
-                    listener,
-                    PhoneStateListener.LISTEN_SIGNAL_STRENGTHS or
-                        PhoneStateListener.LISTEN_SERVICE_STATE
-                )
-                legacyListener = listener
+                registerLegacyPhoneStateListener(tm)
             }
         } catch (_: SecurityException) {
             // Safe fallback: status still updates via refresh/broadcasts.
@@ -250,6 +231,30 @@ class AndroidTelephonyMonitor(context: Context) {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun registerLegacyPhoneStateListener(tm: TelephonyManager) {
+        val listener = object : android.telephony.PhoneStateListener() {
+            @Deprecated("Deprecated in Java")
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) {
+                refresh()
+            }
+
+            @Deprecated("Deprecated in Java")
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun onServiceStateChanged(serviceState: ServiceState?) {
+                refresh()
+            }
+        }
+        tm.listen(
+            listener,
+            android.telephony.PhoneStateListener.LISTEN_SIGNAL_STRENGTHS or
+                android.telephony.PhoneStateListener.LISTEN_SERVICE_STATE
+        )
+        legacyListener = listener
+    }
+
+    @Suppress("DEPRECATION")
     private fun unregisterTelephonyListener() {
         val tm = observedTelephony ?: return
         try {
@@ -259,11 +264,9 @@ class AndroidTelephonyMonitor(context: Context) {
                     tm.unregisterTelephonyCallback(callback)
                 }
             } else {
-                @Suppress("DEPRECATION")
-                val listener = legacyListener as? PhoneStateListener
+                val listener = legacyListener as? android.telephony.PhoneStateListener
                 if (listener != null) {
-                    @Suppress("DEPRECATION")
-                    tm.listen(listener, PhoneStateListener.LISTEN_NONE)
+                    tm.listen(listener, android.telephony.PhoneStateListener.LISTEN_NONE)
                 }
             }
         } catch (_: Exception) {
