@@ -26,13 +26,18 @@ class NokiaInCallService : InCallService(), CallControlPort {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var currentCall: Call? = null
-    private var currentCallId: String? = null
-    private var connectedElapsedMs: Long? = null
+    private data class TrackedCall(
+        val callId: String,
+        val call: Call,
+        var connectedElapsedMs: Long? = null
+    )
+
+    private val trackedCalls = linkedMapOf<Call, TrackedCall>()
+    private var primaryCall: Call? = null
 
     private val stopDtmfRunnable = Runnable {
         try {
-            currentCall?.stopDtmfTone()
+            primaryCall?.stopDtmfTone()
         } catch (_: RuntimeException) {
             // Ignore if call already disconnected.
         }
@@ -40,11 +45,11 @@ class NokiaInCallService : InCallService(), CallControlPort {
 
     private val callCallback = object : Call.Callback() {
         override fun onStateChanged(call: Call, state: Int) {
-            syncCallToRepository(call, state)
+            handleCallUpdated(call, state)
         }
 
         override fun onDetailsChanged(call: Call, details: Call.Details) {
-            syncCallToRepository(call, readTelecomState(call))
+            handleCallUpdated(call, readTelecomState(call))
         }
     }
 
@@ -57,9 +62,15 @@ class NokiaInCallService : InCallService(), CallControlPort {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(stopDtmfRunnable)
-        currentCall?.unregisterCallback(callCallback)
-        currentCall = null
-        currentCallId = null
+        trackedCalls.keys.toList().forEach { call ->
+            try {
+                call.unregisterCallback(callCallback)
+            } catch (_: RuntimeException) {
+                // Ignore cleanup failure.
+            }
+        }
+        trackedCalls.clear()
+        primaryCall = null
         val app = application as NokiaApplication
         app.callNotificationHelper.cancelCallNotification()
         app.callStateRepository.detachControlPort(this)
@@ -71,18 +82,24 @@ class NokiaInCallService : InCallService(), CallControlPort {
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
 
-        currentCall?.unregisterCallback(callCallback)
-        val callId = UUID.randomUUID().toString()
-        currentCall = call
-        currentCallId = callId
-        connectedElapsedMs = null
+        val existing = trackedCalls[call]
+        if (existing == null) {
+            val state = readTelecomState(call)
+            val tracked = TrackedCall(
+                callId = UUID.randomUUID().toString(),
+                call = call,
+                connectedElapsedMs = resolveConnectedElapsedMs(call, state, null)
+            )
+            trackedCalls[call] = tracked
+            call.registerCallback(callCallback)
+        }
 
-        call.registerCallback(callCallback)
-        val state = readTelecomState(call)
-        syncCallToRepository(call, state)
+        val nextPrimary = selectPrimaryCall() ?: call
+        primaryCall = nextPrimary
+        syncPrimaryCallToRepository()
 
-        val phase = mapTelecomStateToPhase(state)
-        if (phase != CallPhase.Disconnected) {
+        val primaryPhase = mapTelecomStateToPhase(readTelecomState(nextPrimary))
+        if (primaryPhase != CallPhase.Disconnected) {
             launchCallActivity()
         }
     }
@@ -90,24 +107,22 @@ class NokiaInCallService : InCallService(), CallControlPort {
     override fun onCallRemoved(call: Call) {
         super.onCallRemoved(call)
         call.unregisterCallback(callCallback)
-        if (currentCall === call) {
-            val removedId = currentCallId
-            currentCall = null
-            currentCallId = null
-            connectedElapsedMs = null
+        val removed = trackedCalls.remove(call)
 
-            val remaining = calls.firstOrNull { readTelecomState(it) != Call.STATE_DISCONNECTED }
-            if (remaining != null) {
-                onCallAdded(remaining)
-            } else {
-                val app = application as NokiaApplication
-                app.callNotificationHelper.cancelCallNotification()
-                if (removedId != null) {
-                    app.callStateRepository.clearIfMatches(removedId)
-                } else {
-                    app.callStateRepository.clearAll()
-                }
-            }
+        val remainingPrimary = selectPrimaryCall()
+        if (remainingPrimary != null) {
+            primaryCall = remainingPrimary
+            syncPrimaryCallToRepository()
+            return
+        }
+
+        primaryCall = null
+        val app = application as NokiaApplication
+        app.callNotificationHelper.cancelCallNotification()
+        if (removed != null) {
+            app.callStateRepository.clearIfMatches(removed.callId)
+        } else {
+            app.callStateRepository.clearAll()
         }
     }
 
@@ -125,15 +140,16 @@ class NokiaInCallService : InCallService(), CallControlPort {
     }
 
     override fun answerCall() {
+        val target = primaryCall ?: selectPrimaryCall() ?: return
         try {
-            currentCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
+            target.answer(VideoProfile.STATE_AUDIO_ONLY)
         } catch (_: RuntimeException) {
             // Ignore if call state changed concurrently.
         }
     }
 
     override fun rejectOrDisconnectCall() {
-        val call = currentCall ?: return
+        val call = primaryCall ?: selectPrimaryCall() ?: return
         try {
             val state = readTelecomState(call)
             if (state == Call.STATE_RINGING) {
@@ -152,7 +168,8 @@ class NokiaInCallService : InCallService(), CallControlPort {
             val targetRoute = if (enabled) {
                 CallAudioState.ROUTE_SPEAKER
             } else {
-                CallAudioState.ROUTE_WIRED_OR_EARPIECE
+                val supportedMask = callAudioState?.supportedRouteMask ?: 0
+                CallAudioRouteSelector.selectNonSpeakerRoute(supportedMask)
             }
             setAudioRoute(targetRoute)
         } catch (_: RuntimeException) {
@@ -170,7 +187,7 @@ class NokiaInCallService : InCallService(), CallControlPort {
     }
 
     override fun sendDtmf(symbol: Char) {
-        val call = currentCall ?: return
+        val call = primaryCall ?: selectPrimaryCall() ?: return
         try {
             mainHandler.removeCallbacks(stopDtmfRunnable)
             call.playDtmfTone(symbol)
@@ -180,31 +197,53 @@ class NokiaInCallService : InCallService(), CallControlPort {
         }
     }
 
-    private fun syncCallToRepository(call: Call, telecomState: Int) {
+    private fun handleCallUpdated(call: Call, telecomState: Int) {
+        val tracked = trackedCalls[call] ?: return
+        tracked.connectedElapsedMs = resolveConnectedElapsedMs(
+            call = call,
+            telecomState = telecomState,
+            existingElapsedMs = tracked.connectedElapsedMs
+        )
+
+        primaryCall = selectPrimaryCall() ?: call
+        syncPrimaryCallToRepository()
+    }
+
+    private fun syncPrimaryCallToRepository() {
+        val call = primaryCall ?: return
+        val tracked = trackedCalls[call] ?: return
         val app = application as NokiaApplication
-        val callId = currentCallId ?: return
+        val telecomState = readTelecomState(call)
         val phase = mapTelecomStateToPhase(telecomState)
 
         if (phase == CallPhase.Disconnected) {
-            app.callNotificationHelper.cancelCallNotification()
-            app.callStateRepository.clearIfMatches(callId)
+            val fallback = selectPrimaryCall()
+            if (fallback != null && fallback !== call) {
+                primaryCall = fallback
+                syncPrimaryCallToRepository()
+            } else {
+                app.callNotificationHelper.cancelCallNotification()
+                app.callStateRepository.clearIfMatches(tracked.callId)
+            }
             return
         }
 
-        if (phase == CallPhase.Active && connectedElapsedMs == null) {
-            connectedElapsedMs = SystemClock.elapsedRealtime()
-        }
+        tracked.connectedElapsedMs = resolveConnectedElapsedMs(
+            call = call,
+            telecomState = telecomState,
+            existingElapsedMs = tracked.connectedElapsedMs
+        )
 
         val rawNumber = call.details?.handle?.schemeSpecificPart.orEmpty()
         val callerDisplay = call.details?.callerDisplayName?.takeIf { it.isNotBlank() }
         val cachedName = app.contactsRepository.findCachedContactName(rawNumber) ?: callerDisplay
 
         app.callStateRepository.updateCall(
-            callId = callId,
+            callId = tracked.callId,
             rawNumber = rawNumber,
             resolvedName = cachedName,
             phase = phase,
-            connectedAtElapsedMs = connectedElapsedMs
+            connectedAtElapsedMs = tracked.connectedElapsedMs
         )
 
         app.callStateRepository.activeCall.value?.let { currentState ->
@@ -215,12 +254,47 @@ class NokiaInCallService : InCallService(), CallControlPort {
             serviceScope.launch {
                 val resolved = app.contactsRepository.resolveContactName(rawNumber)
                 if (!resolved.isNullOrBlank()) {
-                    app.callStateRepository.updateResolvedName(callId, resolved)
+                    app.callStateRepository.updateResolvedName(tracked.callId, resolved)
                     app.callStateRepository.activeCall.value?.let { updated ->
                         app.callNotificationHelper.showCallNotification(updated)
                     }
                 }
             }
+        }
+    }
+
+    private fun selectPrimaryCall(): Call? {
+        val activeTracked = trackedCalls.values.map { it.call to mapTelecomStateToPhase(readTelecomState(it.call)) }
+            .filter { (_, phase) -> phase != CallPhase.Disconnected }
+        if (activeTracked.isEmpty()) return null
+
+        activeTracked.firstOrNull { (_, phase) -> phase == CallPhase.Incoming }?.let { return it.first }
+        primaryCall?.let { current ->
+            val currentPhase = activeTracked.firstOrNull { it.first === current }?.second
+            if (currentPhase == CallPhase.Active || currentPhase == CallPhase.Dialing) {
+                return current
+            }
+        }
+        return activeTracked.firstOrNull { (_, phase) -> phase == CallPhase.Active || phase == CallPhase.Dialing }?.first
+            ?: activeTracked.firstOrNull { (_, phase) -> phase == CallPhase.Holding }?.first
+            ?: activeTracked.first().first
+    }
+
+    private fun resolveConnectedElapsedMs(
+        call: Call,
+        telecomState: Int,
+        existingElapsedMs: Long?
+    ): Long? {
+        if (existingElapsedMs != null) return existingElapsedMs
+        val phase = mapTelecomStateToPhase(telecomState)
+        if (phase != CallPhase.Active) return null
+
+        val connectTimeWallMs = call.details?.connectTimeMillis ?: 0L
+        return if (connectTimeWallMs > 0L) {
+            val elapsedSinceConnect = (System.currentTimeMillis() - connectTimeWallMs).coerceAtLeast(0L)
+            (SystemClock.elapsedRealtime() - elapsedSinceConnect).coerceAtLeast(0L)
+        } else {
+            SystemClock.elapsedRealtime()
         }
     }
 

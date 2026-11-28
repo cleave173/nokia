@@ -10,12 +10,15 @@ import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 
@@ -29,83 +32,93 @@ class AndroidSmsRepository(
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshMutex = Mutex()
+    private val asyncLock = Any()
+    private var activeRefreshJob: Job? = null
+    private var incomingSmsJob: Job? = null
 
     private val _state = MutableStateFlow<SmsLoadState>(SmsLoadState.Loading)
     val state: StateFlow<SmsLoadState> = _state.asStateFlow()
 
     fun refreshAsync() {
-        scope.launch {
-            refreshBlocking()
+        synchronized(asyncLock) {
+            if (activeRefreshJob?.isActive == true) return
+            activeRefreshJob = scope.launch {
+                refreshBlocking()
+            }
         }
     }
 
     fun refreshAfterIncomingSms() {
-        scope.launch {
-            refreshBlocking()
-            delay(INCOMING_SMS_SETTLE_DELAY_MS)
-            refreshBlocking()
+        synchronized(asyncLock) {
+            incomingSmsJob?.cancel()
+            incomingSmsJob = scope.launch {
+                refreshBlocking()
+                delay(INCOMING_SMS_SETTLE_DELAY_MS)
+                refreshBlocking()
+            }
         }
     }
 
-    suspend fun refreshBlocking(): SmsLoadState = withContext(Dispatchers.IO) {
-        if (!hasReadSmsPermission()) {
-            val denied = SmsLoadState.PermissionDenied
-            _state.value = denied
-            return@withContext denied
-        }
-
-        if (contactsRepository.state.value is ContactsLoadState.Loading) {
-            contactsRepository.refreshBlocking()
-        }
-        val contacts = (contactsRepository.state.value as? ContactsLoadState.Loaded)?.contacts.orEmpty()
-
-        val items = mutableListOf<SmsItem>()
-        val now = LocalDateTime.now()
-        val projection = arrayOf(
-            Telephony.Sms._ID,
-            Telephony.Sms.ADDRESS,
-            Telephony.Sms.BODY,
-            Telephony.Sms.DATE
-        )
-
-        try {
-            appContext.contentResolver.query(
-                Telephony.Sms.Inbox.CONTENT_URI,
-                projection,
-                null,
-                null,
-                "${Telephony.Sms.DATE} DESC"
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndex(Telephony.Sms._ID)
-                val addressCol = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
-                val bodyCol = cursor.getColumnIndex(Telephony.Sms.BODY)
-                val dateCol = cursor.getColumnIndex(Telephony.Sms.DATE)
-
-                while (cursor.moveToNext() && items.size < MAX_MESSAGES) {
-                    val id = if (idCol >= 0) cursor.getLong(idCol) else items.size.toLong()
-                    val address = if (addressCol >= 0) cursor.getString(addressCol).orEmpty() else ""
-                    val body = if (bodyCol >= 0) cursor.getString(bodyCol).orEmpty() else ""
-                    val timestampMs = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
-
-                    items += SmsProcessor.buildSmsItem(
-                        id = id,
-                        rawAddress = address,
-                        body = body,
-                        timestampMs = timestampMs,
-                        contacts = contacts,
-                        now = now
-                    )
-                }
+    suspend fun refreshBlocking(): SmsLoadState = refreshMutex.withLock {
+        withContext(Dispatchers.IO) {
+            if (!hasReadSmsPermission()) {
+                val denied = SmsLoadState.PermissionDenied
+                _state.value = denied
+                return@withContext denied
             }
-        } catch (_: SecurityException) {
-            val denied = SmsLoadState.PermissionDenied
-            _state.value = denied
-            return@withContext denied
-        }
 
-        val loaded = SmsLoadState.Loaded(items)
-        _state.value = loaded
-        loaded
+            contactsRepository.ensureLoaded()
+            val contacts = (contactsRepository.state.value as? ContactsLoadState.Loaded)?.contacts.orEmpty()
+
+            val items = mutableListOf<SmsItem>()
+            val now = LocalDateTime.now()
+            val projection = arrayOf(
+                Telephony.Sms._ID,
+                Telephony.Sms.ADDRESS,
+                Telephony.Sms.BODY,
+                Telephony.Sms.DATE
+            )
+
+            try {
+                appContext.contentResolver.query(
+                    Telephony.Sms.Inbox.CONTENT_URI,
+                    projection,
+                    null,
+                    null,
+                    "${Telephony.Sms.DATE} DESC"
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndex(Telephony.Sms._ID)
+                    val addressCol = cursor.getColumnIndex(Telephony.Sms.ADDRESS)
+                    val bodyCol = cursor.getColumnIndex(Telephony.Sms.BODY)
+                    val dateCol = cursor.getColumnIndex(Telephony.Sms.DATE)
+
+                    while (cursor.moveToNext() && items.size < MAX_MESSAGES) {
+                        val id = if (idCol >= 0) cursor.getLong(idCol) else items.size.toLong()
+                        val address = if (addressCol >= 0) cursor.getString(addressCol).orEmpty() else ""
+                        val body = if (bodyCol >= 0) cursor.getString(bodyCol).orEmpty() else ""
+                        val timestampMs = if (dateCol >= 0) cursor.getLong(dateCol) else 0L
+
+                        items += SmsProcessor.buildSmsItem(
+                            id = id,
+                            rawAddress = address,
+                            body = body,
+                            timestampMs = timestampMs,
+                            contacts = contacts,
+                            now = now
+                        )
+                    }
+                }
+            } catch (_: SecurityException) {
+                val denied = SmsLoadState.PermissionDenied
+                _state.value = denied
+                return@withContext denied
+            }
+
+            val loaded = SmsLoadState.Loaded(items)
+            _state.value = loaded
+            loaded
+        }
     }
 
     private fun hasReadSmsPermission(): Boolean =

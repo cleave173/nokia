@@ -107,6 +107,7 @@ class NokiaApplication : Application() {
             telephonyMonitor.start()
             clockMonitor.start()
             smsBroadcastReceiver.start()
+            ringerModeController.startMonitoring()
         }
         activeMonitorClients++
     }
@@ -120,6 +121,7 @@ class NokiaApplication : Application() {
             telephonyMonitor.stop()
             clockMonitor.stop()
             smsBroadcastReceiver.stop()
+            ringerModeController.stopMonitoring()
         }
     }
 

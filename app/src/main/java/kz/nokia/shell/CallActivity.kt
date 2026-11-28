@@ -64,7 +64,7 @@ class CallActivity : ComponentActivity() {
                 val battery by app.batteryMonitor.state.collectAsStateWithLifecycle()
                 val network by app.telephonyMonitor.state.collectAsStateWithLifecycle()
                 val isFlashlightOn by app.flashlightController.isOn.collectAsStateWithLifecycle()
-                val isSilent = app.ringerModeController.isSystemSilent()
+                val isSilent by app.ringerModeController.isSilent.collectAsStateWithLifecycle()
 
                 BackHandler(enabled = true) {
                     // Prevent accidental back dismissal during incoming or active calls.

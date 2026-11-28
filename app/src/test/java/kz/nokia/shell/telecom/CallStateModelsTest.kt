@@ -1,6 +1,7 @@
 package kz.nokia.shell.telecom
 
 import android.telecom.Call
+import android.telecom.CallAudioState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -70,5 +71,22 @@ class CallStateModelsTest {
             connectedAtElapsedMs = 12345L
         )
         assertNull(repo.activeCall.value)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `selects bluetooth route when supported upon leaving speakerphone`() {
+        assertEquals(
+            CallAudioState.ROUTE_BLUETOOTH,
+            CallAudioRouteSelector.selectNonSpeakerRoute(
+                CallAudioState.ROUTE_EARPIECE or CallAudioState.ROUTE_SPEAKER or CallAudioState.ROUTE_BLUETOOTH
+            )
+        )
+        assertEquals(
+            CallAudioState.ROUTE_WIRED_OR_EARPIECE,
+            CallAudioRouteSelector.selectNonSpeakerRoute(
+                CallAudioState.ROUTE_EARPIECE or CallAudioState.ROUTE_SPEAKER
+            )
+        )
     }
 }

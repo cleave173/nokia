@@ -34,10 +34,24 @@ class AndroidTelephonyMonitor(context: Context) {
     val state: StateFlow<NetworkState> = _state.asStateFlow()
 
     private var registered = false
+    private var subsListenerRegistered = false
     private var observedSubscriptionId: Int? = null
     private var observedTelephony: TelephonyManager? = null
     private var telephonyCallback: Any? = null
     private var legacyListener: Any? = null
+
+    @Volatile
+    private var latestSignalLevel: Int = 0
+
+    @Volatile
+    private var latestServiceState: Int? = null
+
+    private val subscriptionsChangedListener =
+        object : SubscriptionManager.OnSubscriptionsChangedListener() {
+            override fun onSubscriptionsChanged() {
+                refresh()
+            }
+        }
 
     private val broadcastReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -46,19 +60,21 @@ class AndroidTelephonyMonitor(context: Context) {
     }
 
     fun start() {
-        if (registered) return
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
-            addAction("android.intent.action.SIM_STATE_CHANGED")
-            addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
+        if (!registered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+                addAction("android.intent.action.SIM_STATE_CHANGED")
+                addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
+            }
+            ContextCompat.registerReceiver(
+                appContext,
+                broadcastReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            registered = true
         }
-        ContextCompat.registerReceiver(
-            appContext,
-            broadcastReceiver,
-            filter,
-            ContextCompat.RECEIVER_EXPORTED
-        )
-        registered = true
+        registerSubscriptionsListener()
         refresh()
     }
 
@@ -72,6 +88,7 @@ class AndroidTelephonyMonitor(context: Context) {
                 registered = false
             }
         }
+        unregisterSubscriptionsListener()
         unregisterTelephonyListener()
     }
 
@@ -104,6 +121,7 @@ class AndroidTelephonyMonitor(context: Context) {
             return
         }
 
+        val currentServiceState = latestServiceState ?: readServiceStateSafe(activeTelephony)
         val rawOperator = try {
             activeTelephony.networkOperatorName
                 ?.takeIf { it.isNotBlank() }
@@ -113,8 +131,9 @@ class AndroidTelephonyMonitor(context: Context) {
         }
 
         val bars = readSignalLevel(activeTelephony)
-        _state.value = NetworkState(
-            operatorName = KazakhstanPhoneUtils.formatOperatorName(rawOperator),
+        _state.value = TelephonySignalMapper.resolveNetworkState(
+            serviceState = currentServiceState,
+            rawOperatorName = rawOperator,
             signalBars = bars,
             hasSim = true
         )
@@ -185,12 +204,63 @@ class AndroidTelephonyMonitor(context: Context) {
     private fun readSignalLevel(tm: TelephonyManager): Int {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                (tm.signalStrength?.level ?: 0).coerceIn(0, 4)
+                tm.signalStrength?.let { extractSignalLevel(it) } ?: latestSignalLevel
             } else {
-                0
+                latestSignalLevel
             }
         } catch (_: SecurityException) {
-            0
+            latestSignalLevel
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readServiceStateSafe(tm: TelephonyManager): Int? {
+        return try {
+            tm.serviceState?.state
+        } catch (_: SecurityException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    private fun extractSignalLevel(signalStrength: SignalStrength): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            signalStrength.level.coerceIn(0, 4)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            signalStrength.level.coerceIn(0, 4)
+        } else {
+            @Suppress("DEPRECATION")
+            TelephonySignalMapper.mapGsmAsuToBars(signalStrength.gsmSignalStrength)
+        }
+    }
+
+    private fun registerSubscriptionsListener() {
+        if (subsListenerRegistered) return
+        val sm = subscriptionManager ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                sm.addOnSubscriptionsChangedListener(appContext.mainExecutor, subscriptionsChangedListener)
+            } else {
+                @Suppress("DEPRECATION")
+                sm.addOnSubscriptionsChangedListener(subscriptionsChangedListener)
+            }
+            subsListenerRegistered = true
+        } catch (_: SecurityException) {
+            // Безопасно продолжаем обновление через broadcast-события.
+        } catch (_: RuntimeException) {
+            // Игнорируем отсутствие Looper/Executor.
+        }
+    }
+
+    private fun unregisterSubscriptionsListener() {
+        if (!subsListenerRegistered) return
+        try {
+            subscriptionManager?.removeOnSubscriptionsChangedListener(subscriptionsChangedListener)
+        } catch (_: RuntimeException) {
+            // Ignore cleanup failure.
+        } finally {
+            subsListenerRegistered = false
         }
     }
 
@@ -222,6 +292,8 @@ class AndroidTelephonyMonitor(context: Context) {
         }
         unregisterTelephonyListener()
 
+        latestSignalLevel = 0
+        latestServiceState = null
         observedSubscriptionId = subId
         observedTelephony = tm
         try {
@@ -230,10 +302,12 @@ class AndroidTelephonyMonitor(context: Context) {
                     TelephonyCallback.SignalStrengthsListener,
                     TelephonyCallback.ServiceStateListener {
                     override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
+                        latestSignalLevel = extractSignalLevel(signalStrength)
                         refresh()
                     }
 
                     override fun onServiceStateChanged(serviceState: ServiceState) {
+                        latestServiceState = serviceState.state
                         refresh()
                     }
                 }
@@ -255,12 +329,16 @@ class AndroidTelephonyMonitor(context: Context) {
             @Deprecated("Deprecated in Java")
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) {
+                if (signalStrength != null) {
+                    latestSignalLevel = extractSignalLevel(signalStrength)
+                }
                 refresh()
             }
 
             @Deprecated("Deprecated in Java")
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onServiceStateChanged(serviceState: ServiceState?) {
+                latestServiceState = serviceState?.state
                 refresh()
             }
         }

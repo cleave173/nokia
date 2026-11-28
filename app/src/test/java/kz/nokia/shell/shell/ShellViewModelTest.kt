@@ -93,11 +93,12 @@ class ShellViewModelTest {
         val flashlight = FlashlightController.NoOp
         flashlight.setEnabled(false)
 
-        var systemSilent = false
+        val systemSilentFlow = MutableStateFlow(false)
         val ringer = object : RingerModeController {
-            override fun isSystemSilent(): Boolean = systemSilent
+            override val isSilent = systemSilentFlow
+            override fun isSystemSilent(): Boolean = systemSilentFlow.value
             override fun setSilentMode(silent: Boolean): Boolean {
-                systemSilent = silent
+                systemSilentFlow.value = silent
                 return true
             }
         }

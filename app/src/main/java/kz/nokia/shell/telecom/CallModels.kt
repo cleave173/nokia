@@ -1,6 +1,7 @@
 package kz.nokia.shell.telecom
 
 import android.telecom.Call
+import android.telecom.CallAudioState
 import kz.nokia.shell.phone.KazakhstanPhoneUtils
 
 enum class CallPhase {
@@ -49,4 +50,18 @@ fun mapTelecomStateToPhase(telecomState: Int): CallPhase = when (telecomState) {
     Call.STATE_DISCONNECTED,
     Call.STATE_DISCONNECTING -> CallPhase.Disconnected
     else -> CallPhase.Dialing
+}
+
+/**
+ * Выбор аудиомаршрута при выключении громкой связи: Bluetooth при наличии в `supportedRouteMask`.
+ */
+object CallAudioRouteSelector {
+    @Suppress("DEPRECATION")
+    fun selectNonSpeakerRoute(supportedRouteMask: Int): Int {
+        return if ((supportedRouteMask and CallAudioState.ROUTE_BLUETOOTH) != 0) {
+            CallAudioState.ROUTE_BLUETOOTH
+        } else {
+            CallAudioState.ROUTE_WIRED_OR_EARPIECE
+        }
+    }
 }

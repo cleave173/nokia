@@ -1,5 +1,7 @@
 package kz.nokia.shell.system
 
+import android.telephony.ServiceState
+import kz.nokia.shell.phone.KazakhstanPhoneUtils
 import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -55,4 +57,46 @@ fun formatClockState(dateTime: LocalDateTime): ClockState {
         timeFormatted = dateTime.format(TIME_FORMATTER),
         dateFormatted = "$weekday, ${dateTime.format(DATE_FORMATTER)}"
     )
+}
+
+/**
+ * Чистые правила вычисления состояния сети по `ServiceState` и GSM ASU.
+ */
+object TelephonySignalMapper {
+
+    fun mapGsmAsuToBars(asu: Int): Int = when {
+        asu <= 0 || asu == 99 -> 0
+        asu <= 5 -> 1
+        asu <= 11 -> 2
+        asu <= 17 -> 3
+        else -> 4
+    }
+
+    fun resolveNetworkState(
+        serviceState: Int?,
+        rawOperatorName: String?,
+        signalBars: Int,
+        hasSim: Boolean
+    ): NetworkState {
+        return when (serviceState) {
+            ServiceState.STATE_OUT_OF_SERVICE,
+            ServiceState.STATE_POWER_OFF -> NetworkState(
+                operatorName = "Нет сети",
+                signalBars = 0,
+                hasSim = hasSim
+            )
+
+            ServiceState.STATE_EMERGENCY_ONLY -> NetworkState(
+                operatorName = "Экстр.",
+                signalBars = 0,
+                hasSim = hasSim
+            )
+
+            else -> NetworkState(
+                operatorName = KazakhstanPhoneUtils.formatOperatorName(rawOperatorName),
+                signalBars = signalBars.coerceIn(0, 4),
+                hasSim = hasSim
+            )
+        }
+    }
 }

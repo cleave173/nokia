@@ -82,7 +82,7 @@ class AlarmRingActivity : ComponentActivity() {
                 val isFlashlightOn by app.flashlightController.isOn.collectAsStateWithLifecycle()
                 val isRinging by AlarmRingingService.isRinging.collectAsStateWithLifecycle()
                 val activeCall by app.callStateRepository.activeCall.collectAsStateWithLifecycle()
-                val isSilent = app.ringerModeController.isSystemSilent()
+                val isSilent by app.ringerModeController.isSilent.collectAsStateWithLifecycle()
 
                 var seenRinging by remember { mutableStateOf(AlarmRingingService.isRinging.value) }
 

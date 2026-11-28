@@ -78,4 +78,26 @@ class ContactsProcessorTest {
         // Less than 3 digits -> no match
         assertNull(ContactsProcessor.findBestDialerMatch(contacts, "87"))
     }
+
+    @Test
+    fun `avoids false dialer matches on short shared carrier prefixes until unique or 6+ digits`() {
+        val contacts = ContactsProcessor.processRawContacts(
+            listOf(
+                RawContactRow(1L, "Алия", "+7 701 234-56-78"),
+                RawContactRow(2L, "Болат", "8 701 987-65-43"),
+                RawContactRow(3L, "Сергей", "+7 777 555-44-33")
+            )
+        )
+
+        // Shared prefix '8 701' matches 2 different contacts (< 6 digits) -> null
+        assertNull(ContactsProcessor.findBestDialerMatch(contacts, "8701"))
+        assertNull(ContactsProcessor.findBestDialerMatch(contacts, "+7701"))
+
+        // Typing >= 6 national digits disambiguates cleanly
+        assertEquals("Алия", ContactsProcessor.findBestDialerMatch(contacts, "8701234")?.name)
+        assertEquals("Болат", ContactsProcessor.findBestDialerMatch(contacts, "+7701987")?.name)
+
+        // Unique match among all contacts resolves even at 4 digits (3 national digits)
+        assertEquals("Сергей", ContactsProcessor.findBestDialerMatch(contacts, "8777")?.name)
+    }
 }

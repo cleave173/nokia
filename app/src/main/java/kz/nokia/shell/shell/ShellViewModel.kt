@@ -10,8 +10,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kz.nokia.shell.alarm.AlarmConfig
 import kz.nokia.shell.alarm.AlarmScheduler
 import kz.nokia.shell.alarm.AlarmStore
@@ -100,6 +102,14 @@ class ShellViewModel(
 
     private val _adminHostActions = MutableSharedFlow<AdminHostAction>(extraBufferCapacity = 8)
     val adminHostActions: SharedFlow<AdminHostAction> = _adminHostActions.asSharedFlow()
+
+    init {
+        viewModelScope.launch {
+            ringerModeController.isSilent.drop(1).collect { systemSilent ->
+                navState.update { it.copy(isSilentMode = systemSilent) }
+            }
+        }
+    }
 
     private val dataSnapshotFlow = combine(
         contactsFlow,

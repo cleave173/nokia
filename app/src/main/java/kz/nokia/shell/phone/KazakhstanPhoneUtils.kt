@@ -15,7 +15,7 @@ object KazakhstanPhoneUtils {
 
     const val ADMIN_SECRET_CODE = "*#9999#"
 
-    private val USSD_REGEX = Regex("^[*#]\\d[\\d*]*#$")
+    private val USSD_REGEX = Regex("^[*#]{1,2}\\d[\\d*]*#$")
 
     /**
      * Извлекает только цифры номера.
@@ -27,11 +27,10 @@ object KazakhstanPhoneUtils {
     }
 
     /**
-     * Нормализует казахстанский номер (`+7 7xx...`, `8 7xx...`, `007 7xx...`, `7xx...`)
-     * к единому 10-значному ключу вида `7012345678` для сопоставления контактов,
-     * входящих вызовов, журнала звонков и SMS.
+     * Нормализует номер зоны `+7`/`8` (`+7 7xx...`, `+7 9xx...`, `8 800...`, `007 xxx...`, `7xx...`)
+     * к единому 10-значному ключу для сопоставления контактов, входящих вызовов, журнала и SMS.
      *
-     * Возвращает `null`, если строка не является полным 10/11-значным номером РК.
+     * Возвращает `null`, если строка не является полным 10/11-значным номером зоны `+7`/`8`.
      */
     fun normalizeToTenDigits(raw: String): String? {
         val trimmed = raw.trim()
@@ -40,10 +39,8 @@ object KazakhstanPhoneUtils {
         val digits = extractDigits(trimmed)
         return when {
             digits.length == 10 && digits.startsWith("7") -> digits
-            digits.length == 11 &&
-                (digits.startsWith("7") || digits.startsWith("8")) &&
-                digits[1] == '7' -> digits.substring(1)
-            digits.length == 13 && digits.startsWith("0077") -> digits.substring(3)
+            digits.length == 11 && (digits.startsWith("7") || digits.startsWith("8")) -> digits.substring(1)
+            digits.length == 13 && digits.startsWith("007") -> digits.substring(3)
             else -> null
         }
     }
@@ -153,7 +150,7 @@ object KazakhstanPhoneUtils {
 
             hasLeadingPlus -> "+$digits"
 
-            digits.startsWith("8") && (digits.length == 1 || (digits.length <= 11 && digits[1] == '7')) -> {
+            digits.startsWith("8") && digits.length <= 11 -> {
                 if (digits.length == 1) {
                     "8"
                 } else {

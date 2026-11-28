@@ -1,6 +1,8 @@
 package kz.nokia.shell.system
 
+import android.telephony.ServiceState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 
@@ -24,5 +26,49 @@ class SystemModelsTest {
         val formatted = formatClockState(sample)
         assertEquals("14:30", formatted.timeFormatted)
         assertEquals("Сб, 28.11.2026", formatted.dateFormatted)
+    }
+
+    @Test
+    fun `maps ServiceState out-of-service and emergency-only accurately without leaking SIM name`() {
+        val outOfService = TelephonySignalMapper.resolveNetworkState(
+            serviceState = ServiceState.STATE_OUT_OF_SERVICE,
+            rawOperatorName = "Beeline KZ",
+            signalBars = 4,
+            hasSim = true
+        )
+        assertEquals("Нет сети", outOfService.operatorName)
+        assertEquals(0, outOfService.signalBars)
+        assertTrue(outOfService.hasSim)
+
+        val powerOff = TelephonySignalMapper.resolveNetworkState(
+            serviceState = ServiceState.STATE_POWER_OFF,
+            rawOperatorName = "Kcell",
+            signalBars = 3,
+            hasSim = true
+        )
+        assertEquals("Нет сети", powerOff.operatorName)
+        assertEquals(0, powerOff.signalBars)
+
+        val emergencyOnly = TelephonySignalMapper.resolveNetworkState(
+            serviceState = ServiceState.STATE_EMERGENCY_ONLY,
+            rawOperatorName = "Tele2",
+            signalBars = 2,
+            hasSim = true
+        )
+        assertEquals("Экстр.", emergencyOnly.operatorName)
+        assertEquals(0, emergencyOnly.signalBars)
+
+        val inService = TelephonySignalMapper.resolveNetworkState(
+            serviceState = ServiceState.STATE_IN_SERVICE,
+            rawOperatorName = "Beeline KZ",
+            signalBars = 4,
+            hasSim = true
+        )
+        assertEquals("Beeline", inService.operatorName)
+        assertEquals(4, inService.signalBars)
+
+        assertEquals(0, TelephonySignalMapper.mapGsmAsuToBars(99))
+        assertEquals(1, TelephonySignalMapper.mapGsmAsuToBars(3))
+        assertEquals(4, TelephonySignalMapper.mapGsmAsuToBars(24))
     }
 }

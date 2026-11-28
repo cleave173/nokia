@@ -1,37 +1,114 @@
 package kz.nokia.shell.data
 
 import android.Manifest
+import android.content.ContentProviderOperation
 import android.content.Context
+import android.content.OperationApplicationException
 import android.content.pm.PackageManager
+import android.os.RemoteException
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * Читает и кэширует системную телефонную книгу (`ContactsContract`) с защитой от отсутствия разрешения.
+ * Читает, добавляет и кэширует системную телефонную книгу (`ContactsContract`) с защитой от гонок и отсутствия прав.
  */
 class AndroidContactsRepository(context: Context) {
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshMutex = Mutex()
+    private val asyncLock = Any()
+    private var activeRefreshJob: Job? = null
 
     private val _state = MutableStateFlow<ContactsLoadState>(ContactsLoadState.Loading)
     val state: StateFlow<ContactsLoadState> = _state.asStateFlow()
 
     fun refreshAsync() {
-        scope.launch {
-            refreshBlocking()
+        synchronized(asyncLock) {
+            if (activeRefreshJob?.isActive == true) return
+            activeRefreshJob = scope.launch {
+                refreshBlocking()
+            }
         }
     }
 
-    suspend fun refreshBlocking(): ContactsLoadState = withContext(Dispatchers.IO) {
+    suspend fun ensureLoaded(): ContactsLoadState {
+        val current = _state.value
+        if (current !is ContactsLoadState.Loading) return current
+        return refreshMutex.withLock {
+            val lockedCurrent = _state.value
+            if (lockedCurrent !is ContactsLoadState.Loading) lockedCurrent else loadContactsLocked()
+        }
+    }
+
+    suspend fun refreshBlocking(): ContactsLoadState = refreshMutex.withLock {
+        loadContactsLocked()
+    }
+
+    suspend fun addContact(name: String, phone: String): Boolean = withContext(Dispatchers.IO) {
+        val cleanName = name.trim()
+        val cleanPhone = phone.trim()
+        if (cleanName.isEmpty() || cleanPhone.isEmpty()) return@withContext false
+        if (!hasWriteContactsPermission()) return@withContext false
+
+        val ops = arrayListOf(
+            ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                .build(),
+            ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(
+                    ContactsContract.Data.MIMETYPE,
+                    ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
+                )
+                .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, cleanName)
+                .build(),
+            ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                .withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0)
+                .withValue(
+                    ContactsContract.Data.MIMETYPE,
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
+                )
+                .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, cleanPhone)
+                .withValue(
+                    ContactsContract.CommonDataKinds.Phone.TYPE,
+                    ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                )
+                .build()
+        )
+
+        val inserted = try {
+            appContext.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: OperationApplicationException) {
+            false
+        } catch (_: RemoteException) {
+            false
+        } catch (_: RuntimeException) {
+            false
+        }
+
+        if (inserted) {
+            refreshBlocking()
+        }
+        inserted
+    }
+
+    private suspend fun loadContactsLocked(): ContactsLoadState = withContext(Dispatchers.IO) {
         if (!hasReadContactsPermission()) {
             val denied = ContactsLoadState.PermissionDenied
             _state.value = denied
@@ -94,5 +171,11 @@ class AndroidContactsRepository(context: Context) {
         ContextCompat.checkSelfPermission(
             appContext,
             Manifest.permission.READ_CONTACTS
+        ) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasWriteContactsPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.WRITE_CONTACTS
         ) == PackageManager.PERMISSION_GRANTED
 }

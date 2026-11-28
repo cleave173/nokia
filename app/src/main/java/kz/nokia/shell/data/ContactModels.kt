@@ -82,17 +82,25 @@ object ContactsProcessor {
         val digits = KazakhstanPhoneUtils.extractDigits(trimmed)
         if (digits.length < 3) return null
 
-        val partialKzKey = when {
-            (digits.startsWith("7") || digits.startsWith("8")) && digits.length >= 2 && digits[1] == '7' -> {
-                digits.drop(1)
-            }
-            digits.startsWith("7") -> digits
-            else -> ""
+        val partialNationalKey = when {
+            digits.startsWith("007") && digits.length > 3 -> digits.drop(3)
+            digits.startsWith("8") -> digits.drop(1)
+            trimmed.startsWith("+7") -> digits.drop(1)
+            digits.startsWith("7") && digits.length >= 2 && digits[1] == '7' -> digits.drop(1)
+            else -> digits
         }
 
-        return contacts.firstOrNull { contact ->
-            (partialKzKey.length >= 3 && contact.normalizedKey.startsWith(partialKzKey)) ||
+        val matches = contacts.filter { contact ->
+            (partialNationalKey.length >= 3 && contact.normalizedKey.startsWith(partialNationalKey)) ||
                 KazakhstanPhoneUtils.extractDigits(contact.phone).endsWith(digits)
         }
+        if (matches.isEmpty()) return null
+
+        if (partialNationalKey.length >= 6 || digits.length >= 6) {
+            return matches.first()
+        }
+
+        val uniqueNormalizedKeys = matches.mapTo(mutableSetOf()) { it.normalizedKey }
+        return if (uniqueNormalizedKeys.size == 1) matches.first() else null
     }
 }
