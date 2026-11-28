@@ -1,5 +1,6 @@
 package kz.nokia.shell
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -33,6 +34,16 @@ class MainActivity : ComponentActivity() {
             batteryFlow = app.batteryMonitor.state,
             networkFlow = app.telephonyMonitor.state,
             clockFlow = app.clockMonitor.state,
+            contactsFlow = app.contactsRepository.state,
+            callLogFlow = app.callLogRepository.state,
+            speedDialStore = app.speedDialStore,
+            ringerModeController = app.ringerModeController,
+            callExecutor = { rawNumber -> app.phoneCallController.placeVoiceCall(rawNumber) },
+            ussdExecutor = { code, onResult -> app.phoneCallController.sendUssd(code, onResult) },
+            dataRefresher = {
+                app.contactsRepository.refreshAsync()
+                app.callLogRepository.refreshAsync()
+            },
             feedback = app.shellFeedback
         )
         viewModel = ViewModelProvider(this, factory)[ShellViewModel::class.java]
@@ -41,21 +52,25 @@ class MainActivity : ComponentActivity() {
             LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_START -> {
-                        app.batteryMonitor.start()
-                        app.telephonyMonitor.start()
-                        app.clockMonitor.start()
+                        app.retainMonitors()
+                    }
+
+                    Lifecycle.Event.ON_RESUME -> {
+                        app.contactsRepository.refreshAsync()
+                        app.callLogRepository.refreshAsync()
+                        viewModel.syncSilentFromSystem()
                     }
 
                     Lifecycle.Event.ON_STOP -> {
-                        app.batteryMonitor.stop()
-                        app.telephonyMonitor.stop()
-                        app.clockMonitor.stop()
+                        app.releaseMonitors()
                     }
 
                     else -> Unit
                 }
             }
         )
+
+        handleDialIntent(intent)
 
         setContent {
             NokiaShellTheme {
@@ -75,6 +90,24 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDialIntent(intent)
+    }
+
+    private fun handleDialIntent(intent: Intent?) {
+        if (intent == null) return
+        val action = intent.action
+        if (action == Intent.ACTION_DIAL || action == Intent.ACTION_VIEW) {
+            val number = intent.data?.takeIf { it.scheme == "tel" }?.schemeSpecificPart.orEmpty()
+            viewModel.dispatch(
+                ShellAction.OpenDialerWithNumber(number),
+                emitFeedback = false
+            )
         }
     }
 }

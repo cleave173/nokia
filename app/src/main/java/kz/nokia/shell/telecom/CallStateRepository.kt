@@ -13,7 +13,7 @@ interface CallControlPort {
     fun answerCall()
     fun rejectOrDisconnectCall()
     fun setSpeakerEnabled(enabled: Boolean)
-    fun setMuted(muted: Boolean)
+    fun setCallMuted(muted: Boolean)
     fun sendDtmf(symbol: Char)
 }
 

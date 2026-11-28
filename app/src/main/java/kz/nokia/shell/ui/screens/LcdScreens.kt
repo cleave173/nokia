@@ -247,30 +247,6 @@ fun SectionPlaceholderLcdContent(
 }
 
 /**
- * Экран-заглушка набора номера до подключения `TelecomManager`/`InCallService` в Этапе 2.
- */
-@Composable
-fun DialingPlaceholderLcdContent(
-    screen: ShellScreen.DialingPlaceholder,
-    onHangupClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val header = when {
-        screen.isEmergency -> "ЭКСТРЕННЫЙ ВЫЗОВ"
-        screen.isUssd -> "USSD-ЗАПРОС"
-        else -> "ВЫЗОВ"
-    }
-    LcdMessageTemplate(
-        header = header,
-        body = screen.formattedNumber,
-        hint = "Подключение вызовов в Этапе 2",
-        rightSoftLabel = "Сброс",
-        onRightSoftClick = onHangupClick,
-        modifier = modifier
-    )
-}
-
-/**
  * Базовый экран-заглушка сервисного меню `*#9999#` (будет доработан в Этапе 4).
  */
 @Composable
@@ -355,6 +331,7 @@ fun LcdSoftBar(
     onRightClick: (() -> Unit)?,
     onRightLongClick: (() -> Unit)? = null,
     centerLabel: String? = null,
+    onCenterClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
@@ -393,7 +370,15 @@ fun LcdSoftBar(
 
             if (centerLabel != null) {
                 Box(
-                    modifier = Modifier.weight(0.7f),
+                    modifier = Modifier
+                        .weight(0.7f)
+                        .then(
+                            if (onCenterClick != null) {
+                                Modifier.clickable(onClick = onCenterClick)
+                            } else {
+                                Modifier
+                            }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
