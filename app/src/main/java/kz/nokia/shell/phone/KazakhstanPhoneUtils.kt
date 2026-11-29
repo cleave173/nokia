@@ -115,9 +115,10 @@ object KazakhstanPhoneUtils {
 
     /**
      * Форматирует номер или вводимую строку для читаемого отображения на LCD:
-     * - `+7 701 234-56-78`
-     * - `8 701 234-56-78`
-     * - `701 234-56-78`
+     * - `+7 701 234 56 78`
+     * - `8 701 234 56 78`
+     * - `701 234 56 78`
+     * - `8 701 234`
      * - короткие/экстренные и USSD-коды отображаются без искажений.
      */
     fun formatForLcd(raw: String): String {
@@ -202,11 +203,11 @@ object KazakhstanPhoneUtils {
             append(national.substring(3, minOf(6, national.length)))
         }
         if (national.length > 6) {
-            append('-')
+            append(' ')
             append(national.substring(6, minOf(8, national.length)))
         }
         if (national.length > 8) {
-            append('-')
+            append(' ')
             append(national.substring(8, minOf(10, national.length)))
         }
     }

@@ -30,7 +30,7 @@ class SmsProcessorTest {
             zoneId = zone
         )
         assertEquals("Анна Петровна Иванова", smsFrom8.senderName)
-        assertEquals("8 701 234-56-78", smsFrom8.formattedAddress)
+        assertEquals("8 701 234 56 78", smsFrom8.formattedAddress)
         assertTrue(smsFrom8.isNumericSender)
         assertEquals("15:10", smsFrom8.formattedTime)
         assertEquals("Сәлем, қалайсың?", smsFrom8.body)

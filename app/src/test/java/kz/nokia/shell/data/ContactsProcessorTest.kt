@@ -21,7 +21,7 @@ class ContactsProcessorTest {
 
         val grandson = contacts.first { it.name == "Внук" }
         assertEquals("+77012345678", grandson.phone)
-        assertEquals("+7 701 234-56-78", grandson.formattedPhone)
+        assertEquals("+7 701 234 56 78", grandson.formattedPhone)
         assertEquals("7012345678", grandson.normalizedKey)
     }
 

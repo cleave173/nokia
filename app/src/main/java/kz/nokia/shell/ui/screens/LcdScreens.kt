@@ -24,14 +24,23 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kz.nokia.shell.shell.NokiaMenuItem
@@ -89,8 +98,44 @@ fun HomeLcdContent(
     }
 }
 
+internal const val DIALER_MIN_FONT_SIZE_SP = 15
+internal const val DIALER_SPACE_SCALE = 0.45f
+
+internal fun calculateDialerFontSizeSp(display: String): Int = when {
+    display.length <= 11 -> 29
+    display.length <= 16 -> 25
+    display.length <= 20 -> 21
+    else -> 18
+}
+
+internal fun buildCompactDialerAnnotatedString(
+    display: String,
+    fontSizeSp: Int
+): AnnotatedString = buildAnnotatedString {
+    val spaceSpan = SpanStyle(
+        fontSize = (fontSizeSp * DIALER_SPACE_SCALE).sp,
+        letterSpacing = 0.sp
+    )
+    var index = 0
+    while (index < display.length) {
+        val nextSpace = display.indexOf(' ', startIndex = index)
+        if (nextSpace < 0) {
+            append(display.substring(index))
+            break
+        }
+        if (nextSpace > index) {
+            append(display.substring(index, nextSpace))
+        }
+        withStyle(spaceSpan) {
+            append(' ')
+        }
+        index = nextSpace + 1
+    }
+}
+
 /**
- * Экран набора номера: крупные форматированные цифры, распознавание экстренных/USSD и «Вызов / Стереть».
+ * Экран набора номера: крупные форматированные цифры с компактными пробелами,
+ * гарантированное размещение стандартного номера в одну строку и «Вызов / Стереть».
  */
 @Composable
 fun DialerLcdContent(
@@ -101,10 +146,11 @@ fun DialerLcdContent(
     modifier: Modifier = Modifier
 ) {
     val display = screen.formattedInput.ifEmpty { "—" }
-    val numberFontSize = when {
-        display.length <= 12 -> 30.sp
-        display.length <= 17 -> 25.sp
-        else -> 20.sp
+    val initialFontSizeSp = calculateDialerFontSizeSp(display)
+    var fittedFontSizeSp by remember(display) { mutableIntStateOf(initialFontSizeSp) }
+    var allowWrap by remember(display) { mutableStateOf(false) }
+    val styledDisplay = remember(display, fittedFontSizeSp) {
+        buildCompactDialerAnnotatedString(display, fittedFontSizeSp)
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -112,21 +158,31 @@ fun DialerLcdContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = display,
+                text = styledDisplay,
                 color = NokiaColors.LcdInkPrimary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = numberFontSize,
+                fontSize = fittedFontSizeSp.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp,
-                lineHeight = (numberFontSize.value * 1.15f).sp,
+                letterSpacing = 0.sp,
+                lineHeight = (fittedFontSizeSp * 1.15f).sp,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                softWrap = allowWrap,
+                maxLines = if (allowWrap) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { result ->
+                    if (!allowWrap && (result.hasVisualOverflow || result.didOverflowWidth)) {
+                        if (fittedFontSizeSp > DIALER_MIN_FONT_SIZE_SP) {
+                            fittedFontSizeSp -= 1
+                        } else {
+                            allowWrap = true
+                        }
+                    }
+                }
             )
 
             val subtitle = when {

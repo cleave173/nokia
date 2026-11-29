@@ -43,7 +43,7 @@ class CallStateModelsTest {
 
         val incoming = repo.activeCall.value!!
         assertEquals("Анна Петровна Иванова", incoming.displayName)
-        assertEquals("+7 701 234-56-78", incoming.formattedNumber)
+        assertEquals("+7 701 234 56 78", incoming.formattedNumber)
         assertEquals(CallPhase.Incoming, incoming.phase)
 
         repo.updateCall(

@@ -66,12 +66,12 @@ class ShellViewModelTest {
         )
         val calls = MutableStateFlow<CallLogLoadState>(
             CallLogLoadState.Loaded(
-                listOf(CallLogEntry(1L, "87012345678", "Анна Петровна Иванова", "8 701 234-56-78", CallLogDirection.INCOMING, 1000L, "14:20"))
+                listOf(CallLogEntry(1L, "87012345678", "Анна Петровна Иванова", "8 701 234 56 78", CallLogDirection.INCOMING, 1000L, "14:20"))
             )
         )
         val sms = MutableStateFlow<SmsLoadState>(
             SmsLoadState.Loaded(
-                listOf(SmsItem(1L, "+77012345678", "Анна Петровна Иванова", "+7 701 234-56-78", "Привет", 1000L, "14:25", true))
+                listOf(SmsItem(1L, "+77012345678", "Анна Петровна Иванова", "+7 701 234 56 78", "Привет", 1000L, "14:25", true))
             )
         )
         val photos = MutableStateFlow<PhotosLoadState>(
@@ -349,7 +349,7 @@ class ShellViewModelTest {
         val sms = MutableStateFlow<SmsLoadState>(
             SmsLoadState.Loaded(
                 listOf(
-                    SmsItem(101L, "+77011111111", "Болат", "+7 701 111-11-11", "Старое SMS", 1000L, "16:00", true)
+                    SmsItem(101L, "+77011111111", "Болат", "+7 701 111 11 11", "Старое SMS", 1000L, "16:00", true)
                 )
             )
         )
@@ -422,7 +422,7 @@ class ShellViewModelTest {
         sms.value = SmsLoadState.Loaded(
             listOf(
                 SmsItem(202L, "Kaspi.kz", "Kaspi.kz", "Kaspi.kz", "Пополнение", 2000L, "17:01", false),
-                SmsItem(101L, "+77011111111", "Болат", "+7 701 111-11-11", "Старое SMS", 1000L, "16:00", true)
+                SmsItem(101L, "+77011111111", "Болат", "+7 701 111 11 11", "Старое SMS", 1000L, "16:00", true)
             )
         )
         val smsAfter = viewModel.uiState.value.screen as ShellScreen.MessageDetail

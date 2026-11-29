@@ -35,7 +35,7 @@ class CallLogAndSpeedDialTest {
         assertEquals(CallLogDirection.INCOMING, incoming.direction)
         assertEquals("↙", incoming.direction.symbol)
         assertEquals("Внук", incoming.displayName)
-        assertEquals("+7 701 234-56-78", incoming.formattedNumber)
+        assertEquals("+7 701 234 56 78", incoming.formattedNumber)
         assertEquals("14:20", incoming.formattedTime)
 
         assertEquals(CallLogDirection.OUTGOING, CallLogFormatter.mapCallLogType(CallLog.Calls.OUTGOING_TYPE))
