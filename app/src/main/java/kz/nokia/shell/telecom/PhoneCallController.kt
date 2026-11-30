@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import kz.nokia.shell.phone.KazakhstanPhoneUtils
 import kz.nokia.shell.system.AndroidTelephonyMonitor
@@ -28,7 +29,8 @@ data class UssdResponse(
  */
 class PhoneCallController(
     context: Context,
-    private val telephonyMonitor: AndroidTelephonyMonitor
+    private val telephonyMonitor: AndroidTelephonyMonitor,
+    private val phoneAccountResolver: AndroidPhoneAccountResolver = AndroidPhoneAccountResolver(context)
 ) {
 
     private val appContext = context.applicationContext
@@ -48,7 +50,17 @@ class PhoneCallController(
 
         if (hasCallPermission && telecomManager != null) {
             try {
-                telecomManager.placeCall(uri, Bundle())
+                val extras = Bundle()
+                if (!isEmergency) {
+                    phoneAccountResolver.resolvePreferredOutgoingAccount()?.let { preferredHandle ->
+                        extras.putParcelable(
+                            TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE,
+                            preferredHandle
+                        )
+                        Log.i(TELECOM_LOG_TAG, "placeVoiceCall: attached preferred PhoneAccountHandle")
+                    }
+                }
+                telecomManager.placeCall(uri, extras)
                 return true
             } catch (_: SecurityException) {
                 // Fall through to ACTION_CALL / ACTION_DIAL fallback.

@@ -2,13 +2,18 @@ package kz.nokia.shell.telecom
 
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcelable
 import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
+import android.telecom.PhoneAccountHandle
+import android.telecom.PhoneAccountSuggestion
 import android.telecom.VideoProfile
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,7 +34,9 @@ class NokiaInCallService : InCallService(), CallControlPort {
     private data class TrackedCall(
         val callId: String,
         val call: Call,
-        var connectedElapsedMs: Long? = null
+        var connectedElapsedMs: Long? = null,
+        var phoneAccountSelectedOnce: Boolean = false,
+        var disconnectedLocally: Boolean = false
     )
 
     private val trackedCalls = linkedMapOf<Call, TrackedCall>()
@@ -82,10 +89,11 @@ class NokiaInCallService : InCallService(), CallControlPort {
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
 
-        val existing = trackedCalls[call]
-        if (existing == null) {
-            val state = readTelecomState(call)
-            val tracked = TrackedCall(
+        val state = readTelecomState(call)
+        var tracked = trackedCalls[call]
+        Log.i(TELECOM_LOG_TAG, "onCallAdded: telecomState=$state, existing=${tracked != null}")
+        if (tracked == null) {
+            tracked = TrackedCall(
                 callId = UUID.randomUUID().toString(),
                 call = call,
                 connectedElapsedMs = resolveConnectedElapsedMs(call, state, null)
@@ -94,13 +102,15 @@ class NokiaInCallService : InCallService(), CallControlPort {
             call.registerCallback(callCallback)
         }
 
-        val nextPrimary = selectPrimaryCall() ?: call
+        val viable = maybeSelectPhoneAccount(call, tracked, state)
+        val nextPrimary = selectPrimaryCall() ?: if (viable) call else null
         primaryCall = nextPrimary
-        syncPrimaryCallToRepository()
-
-        val primaryPhase = mapTelecomStateToPhase(readTelecomState(nextPrimary))
-        if (primaryPhase != CallPhase.Disconnected) {
-            launchCallActivity()
+        if (nextPrimary != null) {
+            syncPrimaryCallToRepository()
+            val primaryPhase = mapTelecomStateToPhase(readTelecomState(nextPrimary))
+            if (viable && primaryPhase != CallPhase.Disconnected) {
+                launchCallActivity()
+            }
         }
     }
 
@@ -108,6 +118,7 @@ class NokiaInCallService : InCallService(), CallControlPort {
         super.onCallRemoved(call)
         call.unregisterCallback(callCallback)
         val removed = trackedCalls.remove(call)
+        Log.i(TELECOM_LOG_TAG, "onCallRemoved: remaining=${trackedCalls.size}")
 
         val remainingPrimary = selectPrimaryCall()
         if (remainingPrimary != null) {
@@ -199,6 +210,20 @@ class NokiaInCallService : InCallService(), CallControlPort {
 
     private fun handleCallUpdated(call: Call, telecomState: Int) {
         val tracked = trackedCalls[call] ?: return
+        Log.i(TELECOM_LOG_TAG, "handleCallUpdated: telecomState=$telecomState")
+        if (!maybeSelectPhoneAccount(call, tracked, telecomState)) {
+            val remainingPrimary = selectPrimaryCall()
+            primaryCall = remainingPrimary
+            if (remainingPrimary != null) {
+                syncPrimaryCallToRepository()
+            } else {
+                val app = application as NokiaApplication
+                app.callNotificationHelper.cancelCallNotification()
+                app.callStateRepository.clearIfMatches(tracked.callId)
+            }
+            return
+        }
+
         tracked.connectedElapsedMs = resolveConnectedElapsedMs(
             call = call,
             telecomState = telecomState,
@@ -209,14 +234,107 @@ class NokiaInCallService : InCallService(), CallControlPort {
         syncPrimaryCallToRepository()
     }
 
+    private fun maybeSelectPhoneAccount(
+        call: Call,
+        tracked: TrackedCall,
+        telecomState: Int
+    ): Boolean {
+        if (telecomState != Call.STATE_SELECT_PHONE_ACCOUNT || tracked.phoneAccountSelectedOnce) {
+            return !tracked.disconnectedLocally
+        }
+
+        val app = application as NokiaApplication
+        val availableHandles = readAvailablePhoneAccounts(call, app.phoneAccountResolver)
+        val selectedHandle = app.phoneAccountResolver.resolvePreferredOutgoingAccount(availableHandles)
+
+        if (selectedHandle == null) {
+            tracked.phoneAccountSelectedOnce = true
+            tracked.disconnectedLocally = true
+            Log.w(
+                TELECOM_LOG_TAG,
+                "STATE_SELECT_PHONE_ACCOUNT: no accounts available (candidates=${availableHandles.size}), disconnecting"
+            )
+            try {
+                call.disconnect()
+            } catch (e: RuntimeException) {
+                Log.w(TELECOM_LOG_TAG, "disconnect after empty accounts failed: ${e.javaClass.simpleName}")
+            }
+            return false
+        }
+
+        tracked.phoneAccountSelectedOnce = true
+        Log.i(
+            TELECOM_LOG_TAG,
+            "STATE_SELECT_PHONE_ACCOUNT: selecting phone account (candidates=${availableHandles.size})"
+        )
+        try {
+            call.phoneAccountSelected(selectedHandle, false)
+        } catch (e: RuntimeException) {
+            Log.w(TELECOM_LOG_TAG, "phoneAccountSelected failed: ${e.javaClass.simpleName}")
+        }
+        return true
+    }
+
+    private fun readAvailablePhoneAccounts(
+        call: Call,
+        resolver: AndroidPhoneAccountResolver
+    ): List<PhoneAccountHandle> {
+        val details = call.details
+        val fromExtras = extractParcelableAccounts(details?.intentExtras)
+            ?: extractParcelableAccounts(details?.extras)
+        if (!fromExtras.isNullOrEmpty()) return fromExtras
+        return resolver.readCallCapableAccountsSafe()
+    }
+
+    private fun extractParcelableAccounts(bundle: Bundle?): List<PhoneAccountHandle>? {
+        if (bundle == null) return null
+        return try {
+            @Suppress("DEPRECATION")
+            val directAccounts = readParcelableList(
+                bundle = bundle,
+                key = Call.AVAILABLE_PHONE_ACCOUNTS,
+                clazz = PhoneAccountHandle::class.java
+            )
+            if (!directAccounts.isNullOrEmpty()) return directAccounts
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val suggestions = readParcelableList(
+                    bundle = bundle,
+                    key = Call.EXTRA_SUGGESTED_PHONE_ACCOUNTS,
+                    clazz = PhoneAccountSuggestion::class.java
+                )
+                return suggestions
+                    ?.mapNotNull { it.phoneAccountHandle }
+                    ?.takeIf { it.isNotEmpty() }
+            }
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    private fun <T : Parcelable> readParcelableList(
+        bundle: Bundle,
+        key: String,
+        clazz: Class<T>
+    ): List<T>? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            bundle.getParcelableArrayList(key, clazz)
+        } else {
+            @Suppress("DEPRECATION")
+            bundle.getParcelableArrayList(key)
+        }
+    }
+
     private fun syncPrimaryCallToRepository() {
         val call = primaryCall ?: return
         val tracked = trackedCalls[call] ?: return
         val app = application as NokiaApplication
         val telecomState = readTelecomState(call)
         val phase = mapTelecomStateToPhase(telecomState)
+        Log.i(TELECOM_LOG_TAG, "syncPrimaryCall: telecomState=$telecomState, phase=$phase")
 
-        if (phase == CallPhase.Disconnected) {
+        if (tracked.disconnectedLocally || phase == CallPhase.Disconnected) {
             val fallback = selectPrimaryCall()
             if (fallback != null && fallback !== call) {
                 primaryCall = fallback
@@ -264,7 +382,9 @@ class NokiaInCallService : InCallService(), CallControlPort {
     }
 
     private fun selectPrimaryCall(): Call? {
-        val activeTracked = trackedCalls.values.map { it.call to mapTelecomStateToPhase(readTelecomState(it.call)) }
+        val activeTracked = trackedCalls.values
+            .filter { !it.disconnectedLocally }
+            .map { it.call to mapTelecomStateToPhase(readTelecomState(it.call)) }
             .filter { (_, phase) -> phase != CallPhase.Disconnected }
         if (activeTracked.isEmpty()) return null
 

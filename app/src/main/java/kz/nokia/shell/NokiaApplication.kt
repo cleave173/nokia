@@ -18,6 +18,7 @@ import kz.nokia.shell.system.AndroidClockMonitor
 import kz.nokia.shell.system.AndroidFlashlightController
 import kz.nokia.shell.system.AndroidShellFeedback
 import kz.nokia.shell.system.AndroidTelephonyMonitor
+import kz.nokia.shell.telecom.AndroidPhoneAccountResolver
 import kz.nokia.shell.telecom.CallNotificationHelper
 import kz.nokia.shell.telecom.CallStateRepository
 import kz.nokia.shell.telecom.PhoneCallController
@@ -65,6 +66,8 @@ class NokiaApplication : Application() {
         private set
     lateinit var callNotificationHelper: CallNotificationHelper
         private set
+    lateinit var phoneAccountResolver: AndroidPhoneAccountResolver
+        private set
     lateinit var phoneCallController: PhoneCallController
         private set
 
@@ -97,7 +100,8 @@ class NokiaApplication : Application() {
         callNotificationHelper = CallNotificationHelper(this).apply {
             ensureChannel()
         }
-        phoneCallController = PhoneCallController(this, telephonyMonitor)
+        phoneAccountResolver = AndroidPhoneAccountResolver(this)
+        phoneCallController = PhoneCallController(this, telephonyMonitor, phoneAccountResolver)
     }
 
     @Synchronized

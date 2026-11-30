@@ -18,6 +18,7 @@ import kz.nokia.shell.telecom.CallPhase
 import kz.nokia.shell.telecom.ProximityWakeLockController
 import kz.nokia.shell.ui.components.NokiaHardwareFrame
 import kz.nokia.shell.ui.configureLockScreenWindow
+import kz.nokia.shell.ui.hideSystemNavigationBar
 import kz.nokia.shell.ui.screens.ActiveCallLcdContent
 import kz.nokia.shell.ui.screens.IncomingCallLcdContent
 import kz.nokia.shell.ui.theme.NokiaShellTheme
@@ -37,6 +38,7 @@ class CallActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         configureLockScreenWindow()
+        hideSystemNavigationBar()
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
         proximityController = ProximityWakeLockController(this)
 
@@ -48,6 +50,9 @@ class CallActivity : ComponentActivity() {
                     Lifecycle.Event.ON_START -> {
                         app.retainMonitors()
                         proximityController.updateForCall(app.callStateRepository.activeCall.value)
+                    }
+                    Lifecycle.Event.ON_RESUME -> {
+                        hideSystemNavigationBar()
                     }
                     Lifecycle.Event.ON_STOP -> {
                         proximityController.release()
@@ -148,6 +153,13 @@ class CallActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemNavigationBar()
         }
     }
 

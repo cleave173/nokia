@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kz.nokia.shell.shell.AdminHostAction
 import kz.nokia.shell.shell.ShellAction
 import kz.nokia.shell.shell.ShellViewModel
+import kz.nokia.shell.ui.hideSystemNavigationBar
 import kz.nokia.shell.ui.screens.NokiaShellScreen
 import kz.nokia.shell.ui.theme.NokiaShellTheme
 
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        hideSystemNavigationBar()
 
         val app = application as NokiaApplication
         val factory = ShellViewModel.Factory(
@@ -95,6 +97,7 @@ class MainActivity : ComponentActivity() {
 
                     Lifecycle.Event.ON_RESUME -> {
                         keepAdminOpenOnNextStop = false
+                        hideSystemNavigationBar()
                         app.contactsRepository.refreshAsync()
                         app.callLogRepository.refreshAsync()
                         app.smsRepository.refreshAsync()
@@ -157,6 +160,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemNavigationBar()
+        }
     }
 
     private fun handleAdminHostAction(app: NokiaApplication, action: AdminHostAction) {
