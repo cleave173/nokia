@@ -23,7 +23,7 @@ import kz.nokia.shell.kiosk.RevokePermissionsResult
 import kz.nokia.shell.shell.AdminHostAction
 import kz.nokia.shell.shell.ShellAction
 import kz.nokia.shell.shell.ShellViewModel
-import kz.nokia.shell.ui.hideSystemNavigationBar
+import kz.nokia.shell.ui.hideSystemBars
 import kz.nokia.shell.ui.screens.NokiaShellScreen
 import kz.nokia.shell.ui.theme.NokiaShellTheme
 
@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-        hideSystemNavigationBar()
+        hideSystemBars()
         volumeControlStream = AudioManager.STREAM_RING
 
         val app = application as NokiaApplication
@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
 
                     Lifecycle.Event.ON_RESUME -> {
                         keepAdminOpenOnNextStop = false
-                        hideSystemNavigationBar()
+                        hideSystemBars()
                         app.contactsRepository.refreshAsync()
                         app.callLogRepository.refreshAsync()
                         app.smsRepository.refreshAsync()
@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            hideSystemNavigationBar()
+            hideSystemBars()
         }
     }
 

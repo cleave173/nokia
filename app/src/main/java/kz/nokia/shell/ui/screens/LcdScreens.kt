@@ -72,19 +72,31 @@ fun HomeLcdContent(
                 text = clock.timeFormatted,
                 color = NokiaColors.LcdInkPrimary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 54.sp,
+                fontSize = 66.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = (-1).sp,
+                letterSpacing = (-2).sp,
+                lineHeight = 64.sp,
                 maxLines = 1,
                 softWrap = false
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = clock.weekdayFormatted,
+                color = NokiaColors.LcdInkPrimary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = clock.dateFormatted,
                 color = NokiaColors.LcdInkSecondary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 15.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.3.sp,
                 maxLines = 1
             )
         }

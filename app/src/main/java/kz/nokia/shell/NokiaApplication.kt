@@ -89,6 +89,7 @@ class NokiaApplication : Application() {
         photosRepository = AndroidPhotosRepository(this)
         smsBroadcastReceiver = SmsBroadcastReceiver(this) {
             smsRepository.refreshAfterIncomingSms()
+            volumeController.vibrateForIncomingSms()
         }
         speedDialStore = SharedPreferencesSpeedDialStore(this)
         ringerModeController = AndroidRingerModeController(this)

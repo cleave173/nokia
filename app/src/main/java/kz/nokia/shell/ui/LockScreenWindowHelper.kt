@@ -8,14 +8,14 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 /**
- * Скрывает нижнюю системную панель навигации Android (`navigationBars`), сохраняя верхний
- * статус-бар и область выреза экрана. Панель временно появляется только по свайпу от края.
+ * Скрывает верхнюю и нижнюю системные панели Android (`systemBars`), не затрагивая `displayCutout`.
+ * Панели временно появляются только по свайпу от края экрана.
  */
-fun Activity.hideSystemNavigationBar() {
+fun Activity.hideSystemBars() {
     val controller = WindowCompat.getInsetsController(window, window.decorView)
     controller.systemBarsBehavior =
         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    controller.hide(WindowInsetsCompat.Type.navigationBars())
+    controller.hide(WindowInsetsCompat.Type.systemBars())
 }
 
 /**

@@ -1,11 +1,13 @@
 package kz.nokia.shell.telecom
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcelable
+import android.os.PowerManager
 import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -79,6 +81,7 @@ class NokiaInCallService : InCallService(), CallControlPort {
         trackedCalls.clear()
         primaryCall = null
         val app = application as NokiaApplication
+        app.volumeController.stopIncomingCallVibration()
         app.callNotificationHelper.cancelCallNotification()
         app.callStateRepository.detachControlPort(this)
         app.callStateRepository.clearAll()
@@ -120,6 +123,11 @@ class NokiaInCallService : InCallService(), CallControlPort {
         val removed = trackedCalls.remove(call)
         Log.i(TELECOM_LOG_TAG, "onCallRemoved: remaining=${trackedCalls.size}")
 
+        val app = application as NokiaApplication
+        if (!hasAnyIncomingCall()) {
+            app.volumeController.stopIncomingCallVibration()
+        }
+
         val remainingPrimary = selectPrimaryCall()
         if (remainingPrimary != null) {
             primaryCall = remainingPrimary
@@ -128,7 +136,6 @@ class NokiaInCallService : InCallService(), CallControlPort {
         }
 
         primaryCall = null
-        val app = application as NokiaApplication
         app.callNotificationHelper.cancelCallNotification()
         if (removed != null) {
             app.callStateRepository.clearIfMatches(removed.callId)
@@ -335,6 +342,9 @@ class NokiaInCallService : InCallService(), CallControlPort {
         Log.i(TELECOM_LOG_TAG, "syncPrimaryCall: telecomState=$telecomState, phase=$phase")
 
         if (tracked.disconnectedLocally || phase == CallPhase.Disconnected) {
+            if (!hasAnyIncomingCall()) {
+                app.volumeController.stopIncomingCallVibration()
+            }
             val fallback = selectPrimaryCall()
             if (fallback != null && fallback !== call) {
                 primaryCall = fallback
@@ -364,8 +374,18 @@ class NokiaInCallService : InCallService(), CallControlPort {
             connectedAtElapsedMs = tracked.connectedElapsedMs
         )
 
-        app.callStateRepository.activeCall.value?.let { currentState ->
-            app.callNotificationHelper.showCallNotification(currentState)
+        if (phase == CallPhase.Incoming) {
+            app.volumeController.startIncomingCallVibration()
+            if (shouldShowIncomingCallNotification()) {
+                app.callStateRepository.activeCall.value?.let { currentState ->
+                    app.callNotificationHelper.showCallNotification(currentState)
+                }
+            } else {
+                app.callNotificationHelper.cancelCallNotification()
+            }
+        } else {
+            app.volumeController.stopIncomingCallVibration()
+            app.callNotificationHelper.cancelCallNotification()
         }
 
         if (rawNumber.isNotBlank()) {
@@ -373,12 +393,42 @@ class NokiaInCallService : InCallService(), CallControlPort {
                 val resolved = app.contactsRepository.resolveContactName(rawNumber)
                 if (!resolved.isNullOrBlank()) {
                     app.callStateRepository.updateResolvedName(tracked.callId, resolved)
-                    app.callStateRepository.activeCall.value?.let { updated ->
+                    val updated = app.callStateRepository.activeCall.value
+                    if (updated != null &&
+                        updated.callId == tracked.callId &&
+                        updated.phase == CallPhase.Incoming &&
+                        !CallActivity.isForeground
+                    ) {
                         app.callNotificationHelper.showCallNotification(updated)
                     }
                 }
             }
         }
+    }
+
+    private fun hasAnyIncomingCall(): Boolean = trackedCalls.values.any { entry ->
+        !entry.disconnectedLocally &&
+            mapTelecomStateToPhase(readTelecomState(entry.call)) == CallPhase.Incoming
+    }
+
+    private fun shouldShowIncomingCallNotification(): Boolean {
+        return isDeviceLockedOrScreenOff() || !CallActivity.isForeground
+    }
+
+    private fun isDeviceLockedOrScreenOff(): Boolean {
+        val keyguardManager = getSystemService(KeyguardManager::class.java)
+        val powerManager = getSystemService(PowerManager::class.java)
+        val locked = try {
+            keyguardManager?.isKeyguardLocked == true
+        } catch (_: RuntimeException) {
+            false
+        }
+        val interactive = try {
+            powerManager?.isInteractive ?: true
+        } catch (_: RuntimeException) {
+            true
+        }
+        return locked || !interactive
     }
 
     private fun selectPrimaryCall(): Call? {

@@ -39,7 +39,7 @@ import kz.nokia.shell.alarm.AlarmRingingService
 import kz.nokia.shell.alarm.AlarmTimeCalculator
 import kz.nokia.shell.ui.components.NokiaHardwareFrame
 import kz.nokia.shell.ui.configureLockScreenWindow
-import kz.nokia.shell.ui.hideSystemNavigationBar
+import kz.nokia.shell.ui.hideSystemBars
 import kz.nokia.shell.ui.screens.LcdSoftBar
 import kz.nokia.shell.ui.theme.NokiaColors
 import kz.nokia.shell.ui.theme.NokiaShellTheme
@@ -58,7 +58,7 @@ class AlarmRingActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         configureLockScreenWindow()
-        hideSystemNavigationBar()
+        hideSystemBars()
         volumeControlStream = AudioManager.STREAM_ALARM
 
         val app = application as NokiaApplication
@@ -71,7 +71,7 @@ class AlarmRingActivity : ComponentActivity() {
             LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_START -> app.retainMonitors()
-                    Lifecycle.Event.ON_RESUME -> hideSystemNavigationBar()
+                    Lifecycle.Event.ON_RESUME -> hideSystemBars()
                     Lifecycle.Event.ON_STOP -> app.releaseMonitors()
                     else -> Unit
                 }
@@ -146,7 +146,7 @@ class AlarmRingActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            hideSystemNavigationBar()
+            hideSystemBars()
         }
     }
 

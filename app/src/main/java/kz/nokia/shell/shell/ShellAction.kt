@@ -29,8 +29,10 @@ sealed interface ShellAction {
     data class PickSpeedDialContact(val contactIndex: Int) : ShellAction
     data class OpenAddContact(val returnToServiceMenu: Boolean) : ShellAction
     data class SubmitNewContact(val name: String, val phone: String) : ShellAction
-    data class SelectVolumeChannel(val channel: VolumeChannel) : ShellAction
+    data class SelectSoundSetting(val index: Int) : ShellAction
     data class AdjustVolume(val channel: VolumeChannel, val delta: Int) : ShellAction
+    data object ToggleVibrateOnCall : ShellAction
+    data object ToggleVibrateOnNotification : ShellAction
     data object CapturePhoto : ShellAction
     data object TogglePhotoFullscreen : ShellAction
     data class OpenDialerWithNumber(val rawNumber: String) : ShellAction

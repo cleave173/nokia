@@ -2,6 +2,7 @@ package kz.nokia.shell.system
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VolumeModelsTest {
@@ -19,12 +20,17 @@ class VolumeModelsTest {
     }
 
     @Test
-    fun `default volume state stays well-formed`() {
+    fun `default volume and vibration state stays well-formed`() {
         val defaults = VolumeState()
         assertEquals(5, defaults.ringLevel)
         assertEquals(7, defaults.ringMax)
         assertEquals(5, defaults.callLevel)
         assertEquals(7, defaults.callMax)
+        assertEquals(5, defaults.notificationLevel)
+        assertEquals(7, defaults.notificationMax)
         assertFalse(defaults.isRingSilent)
+        assertFalse(defaults.isNotificationSilent)
+        assertTrue(defaults.vibrateOnCall)
+        assertTrue(defaults.vibrateOnNotification)
     }
 }

@@ -52,6 +52,7 @@ import kz.nokia.shell.alarm.AlarmConfig
 import kz.nokia.shell.alarm.AlarmTimeCalculator
 import kz.nokia.shell.data.PhotosLoadState
 import kz.nokia.shell.data.SmsLoadState
+import kz.nokia.shell.shell.SoundSettingItem
 import kz.nokia.shell.system.VolumeChannel
 import kz.nokia.shell.system.VolumeState
 import kz.nokia.shell.system.volumeSegmentsFor
@@ -377,80 +378,158 @@ fun AlarmSetupLcdContent(
 }
 
 /**
- * Экран настройки системной громкости звонка (`STREAM_RING`) и разговора (`STREAM_VOICE_CALL`).
+ * Экран настройки звука: громкость звонка, разговора, уведомлений и вибросигналы («Меню → 8. Звук»).
  */
 @Composable
 fun VolumeSetupLcdContent(
-    selectedChannel: VolumeChannel,
+    selectedIndex: Int,
     volumeState: VolumeState,
-    onSelectChannel: (VolumeChannel) -> Unit,
+    onSelectSetting: (Int) -> Unit,
     onAdjustVolume: (VolumeChannel, Int) -> Unit,
-    onLouderClick: () -> Unit,
+    onPrimaryActionClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "ГРОМКОСТЬ",
-                color = NokiaColors.LcdInkSecondary,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 0.8.sp,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center
-            )
+    val items = SoundSettingItem.entries
+    val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
+    val activeItem = items[safeIndex]
+    val leftActionLabel = when (activeItem) {
+        SoundSettingItem.VIBRATE_CALL,
+        SoundSettingItem.VIBRATE_NOTIFICATION -> "Изменить"
+        else -> "Громче"
+    }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                VolumeChannelRow(
-                    title = "Звонок",
+    Column(modifier = modifier.fillMaxSize()) {
+        Text(
+            text = "ЗВУК",
+            color = NokiaColors.LcdInkSecondary,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 0.8.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp),
+            textAlign = TextAlign.Center
+        )
+
+        NokiaLcdLazyList(
+            itemCount = items.size,
+            selectedIndex = safeIndex,
+            modifier = Modifier.weight(1f)
+        ) { idx ->
+            val item = items[idx]
+            val active = idx == safeIndex
+            when (item) {
+                SoundSettingItem.RING_VOLUME -> VolumeChannelRow(
+                    title = item.title,
                     valueLabel = if (volumeState.isRingSilent) "ТИХО" else "${volumeState.ringLevel}/${volumeState.ringMax}",
                     level = if (volumeState.isRingSilent) 0 else volumeState.ringLevel,
                     max = volumeState.ringMax,
-                    active = selectedChannel == VolumeChannel.RING,
-                    onSelect = { onSelectChannel(VolumeChannel.RING) },
+                    active = active,
+                    onSelect = { onSelectSetting(idx) },
                     onDecrease = { onAdjustVolume(VolumeChannel.RING, -1) },
                     onIncrease = { onAdjustVolume(VolumeChannel.RING, +1) }
                 )
-                VolumeChannelRow(
-                    title = "Разговор",
+
+                SoundSettingItem.CALL_VOLUME -> VolumeChannelRow(
+                    title = item.title,
                     valueLabel = "${volumeState.callLevel}/${volumeState.callMax}",
                     level = volumeState.callLevel,
                     max = volumeState.callMax,
-                    active = selectedChannel == VolumeChannel.CALL,
-                    onSelect = { onSelectChannel(VolumeChannel.CALL) },
+                    active = active,
+                    onSelect = { onSelectSetting(idx) },
                     onDecrease = { onAdjustVolume(VolumeChannel.CALL, -1) },
                     onIncrease = { onAdjustVolume(VolumeChannel.CALL, +1) }
                 )
-            }
 
-            Text(
-                text = "▲▼ выбор  ◀▶ уровень",
-                color = NokiaColors.LcdInkSecondary,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center
-            )
+                SoundSettingItem.NOTIFICATION_VOLUME -> VolumeChannelRow(
+                    title = item.title,
+                    valueLabel = if (volumeState.isNotificationSilent) {
+                        "ТИХО"
+                    } else {
+                        "${volumeState.notificationLevel}/${volumeState.notificationMax}"
+                    },
+                    level = if (volumeState.isNotificationSilent) 0 else volumeState.notificationLevel,
+                    max = volumeState.notificationMax,
+                    active = active,
+                    onSelect = { onSelectSetting(idx) },
+                    onDecrease = { onAdjustVolume(VolumeChannel.NOTIFICATION, -1) },
+                    onIncrease = { onAdjustVolume(VolumeChannel.NOTIFICATION, +1) }
+                )
+
+                SoundSettingItem.VIBRATE_CALL -> VolumeToggleRow(
+                    title = item.title,
+                    enabled = volumeState.vibrateOnCall,
+                    active = active,
+                    onSelect = { onSelectSetting(idx) }
+                )
+
+                SoundSettingItem.VIBRATE_NOTIFICATION -> VolumeToggleRow(
+                    title = item.title,
+                    enabled = volumeState.vibrateOnNotification,
+                    active = active,
+                    onSelect = { onSelectSetting(idx) }
+                )
+            }
         }
 
+        Text(
+            text = "▲▼ выбор  ◀▶ уровень/вкл",
+            color = NokiaColors.LcdInkSecondary,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 1.dp),
+            textAlign = TextAlign.Center
+        )
+
         LcdSoftBar(
-            leftLabel = "Громче",
-            onLeftClick = onLouderClick,
+            leftLabel = leftActionLabel,
+            onLeftClick = onPrimaryActionClick,
+            centerLabel = "${safeIndex + 1}/${items.size}",
             rightLabel = "Назад",
             onRightClick = onBackClick
+        )
+    }
+}
+
+@Composable
+private fun VolumeToggleRow(
+    title: String,
+    enabled: Boolean,
+    active: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val primaryInk = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
+    val stateInk = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkSecondary
+
+    NokiaLcdSelectableRow(
+        active = active,
+        onClick = onSelect,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+    ) {
+        Text(
+            text = title,
+            color = primaryInk,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = if (enabled) "ВКЛ" else "ВЫКЛ",
+            color = stateInk,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1
         )
     }
 }
@@ -525,7 +604,7 @@ private fun VolumeChannelRow(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(11.dp)
+                            .height(10.dp)
                             .border(1.dp, primaryInk, RoundedCornerShape(1.dp))
                             .background(
                                 if (filled) primaryInk else Color.Transparent,
@@ -553,7 +632,7 @@ private fun VolumeStepButton(
     Box(
         modifier = modifier
             .width(28.dp)
-            .height(24.dp)
+            .height(22.dp)
             .clip(RoundedCornerShape(4.dp))
             .border(1.dp, inkColor.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
             .clickable(onClick = onClick),

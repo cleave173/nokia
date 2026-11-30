@@ -19,7 +19,7 @@ import kz.nokia.shell.telecom.CallPhase
 import kz.nokia.shell.telecom.ProximityWakeLockController
 import kz.nokia.shell.ui.components.NokiaHardwareFrame
 import kz.nokia.shell.ui.configureLockScreenWindow
-import kz.nokia.shell.ui.hideSystemNavigationBar
+import kz.nokia.shell.ui.hideSystemBars
 import kz.nokia.shell.ui.screens.ActiveCallLcdContent
 import kz.nokia.shell.ui.screens.IncomingCallLcdContent
 import kz.nokia.shell.ui.theme.NokiaShellTheme
@@ -30,6 +30,7 @@ import kz.nokia.shell.ui.theme.NokiaShellTheme
 class CallActivity : ComponentActivity() {
 
     private lateinit var proximityController: ProximityWakeLockController
+    private var cancelCallNotificationRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -39,23 +40,32 @@ class CallActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         configureLockScreenWindow()
-        hideSystemNavigationBar()
+        hideSystemBars()
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
         proximityController = ProximityWakeLockController(this)
 
         val app = application as NokiaApplication
+        val cancelNotificationTask = Runnable {
+            app.callNotificationHelper.cancelCallNotification()
+        }.also { cancelCallNotificationRunnable = it }
 
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_START -> {
+                        isForeground = true
                         app.retainMonitors()
                         proximityController.updateForCall(app.callStateRepository.activeCall.value)
                     }
                     Lifecycle.Event.ON_RESUME -> {
-                        hideSystemNavigationBar()
+                        isForeground = true
+                        hideSystemBars()
+                        window.decorView.removeCallbacks(cancelNotificationTask)
+                        window.decorView.postDelayed(cancelNotificationTask, CALL_NOTIFICATION_DISMISS_DELAY_MS)
                     }
                     Lifecycle.Event.ON_STOP -> {
+                        isForeground = false
+                        window.decorView.removeCallbacks(cancelNotificationTask)
                         proximityController.release()
                         app.releaseMonitors()
                     }
@@ -168,12 +178,22 @@ class CallActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            hideSystemNavigationBar()
+            hideSystemBars()
         }
     }
 
     override fun onDestroy() {
+        isForeground = false
+        cancelCallNotificationRunnable?.let { window.decorView.removeCallbacks(it) }
         proximityController.release()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val CALL_NOTIFICATION_DISMISS_DELAY_MS = 150L
+
+        @Volatile
+        var isForeground: Boolean = false
+            private set
     }
 }

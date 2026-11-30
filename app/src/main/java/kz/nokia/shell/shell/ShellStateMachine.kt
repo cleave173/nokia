@@ -68,8 +68,11 @@ object ShellStateMachine {
             is ShellAction.PickSpeedDialContact -> handlePickSpeedDialContact(state, action.contactIndex, context)
             is ShellAction.OpenAddContact -> openAddContactForm(state, action.returnToServiceMenu)
             is ShellAction.SubmitNewContact -> submitNewContact(state, action.name, action.phone)
-            is ShellAction.SelectVolumeChannel -> selectVolumeChannel(state, action.channel)
+            is ShellAction.SelectSoundSetting -> selectSoundSetting(state, action.index)
             is ShellAction.AdjustVolume -> adjustVolume(state, action.channel, action.delta)
+            ShellAction.ToggleVibrateOnCall -> ShellReduceResult(state, ShellEffect.ToggleVibrateOnCall)
+            ShellAction.ToggleVibrateOnNotification ->
+                ShellReduceResult(state, ShellEffect.ToggleVibrateOnNotification)
             ShellAction.CapturePhoto -> triggerCameraCapture(state)
             ShellAction.TogglePhotoFullscreen -> togglePhotoFullscreen(state)
             is ShellAction.OpenDialerWithNumber -> openDialerWithNumber(state, action.rawNumber)
@@ -236,10 +239,7 @@ object ShellStateMachine {
             is ShellScreen.MessageDetail -> callSmsSenderById(state, screen.messageId, context)
             is ShellScreen.FlashlightControl -> ShellReduceResult(state, ShellEffect.ToggleFlashlight)
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
-            is ShellScreen.VolumeSetup -> ShellReduceResult(
-                state,
-                ShellEffect.AdjustSystemVolume(screen.selectedChannel, +1)
-            )
+            is ShellScreen.VolumeSetup -> activateSoundSetting(state, screen, +1)
             is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
             is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
             is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
@@ -389,10 +389,7 @@ object ShellStateMachine {
             is ShellScreen.MessageDetail -> callSmsSenderById(state, screen.messageId, context)
             is ShellScreen.FlashlightControl -> ShellReduceResult(state, ShellEffect.ToggleFlashlight)
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
-            is ShellScreen.VolumeSetup -> ShellReduceResult(
-                state,
-                ShellEffect.AdjustSystemVolume(screen.selectedChannel, +1)
-            )
+            is ShellScreen.VolumeSetup -> activateSoundSetting(state, screen, +1)
             is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
             is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
             is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
@@ -462,7 +459,7 @@ object ShellStateMachine {
                 )
             }
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmMinute(+1))
-            is ShellScreen.VolumeSetup -> toggleVolumeChannel(state, screen)
+            is ShellScreen.VolumeSetup -> stepSoundSetting(state, screen, -1)
             is ShellScreen.PhotosGallery -> {
                 stepList(context.photosCount, screen.selectedIndex, -1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
@@ -547,7 +544,7 @@ object ShellStateMachine {
                 )
             }
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmMinute(-1))
-            is ShellScreen.VolumeSetup -> toggleVolumeChannel(state, screen)
+            is ShellScreen.VolumeSetup -> stepSoundSetting(state, screen, +1)
             is ShellScreen.PhotosGallery -> {
                 stepList(context.photosCount, screen.selectedIndex, +1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
@@ -605,10 +602,7 @@ object ShellStateMachine {
                 )
             )
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmHour(-1))
-            is ShellScreen.VolumeSetup -> ShellReduceResult(
-                state,
-                ShellEffect.AdjustSystemVolume(screen.selectedChannel, -1)
-            )
+            is ShellScreen.VolumeSetup -> activateSoundSetting(state, screen, -1)
             is ShellScreen.SpeedDialManager -> ShellReduceResult(
                 state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.SPEED_DIAL.ordinal))
             )
@@ -665,10 +659,7 @@ object ShellStateMachine {
             is ShellScreen.ContactsList -> openContactDetail(state, screen.selectedIndex, context)
             is ShellScreen.MessagesList -> openMessageDetail(state, screen.selectedIndex, context)
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmHour(+1))
-            is ShellScreen.VolumeSetup -> ShellReduceResult(
-                state,
-                ShellEffect.AdjustSystemVolume(screen.selectedChannel, +1)
-            )
+            is ShellScreen.VolumeSetup -> activateSoundSetting(state, screen, +1)
             is ShellScreen.PhotosGallery -> {
                 stepList(context.photosCount, screen.selectedIndex, +1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
@@ -1045,24 +1036,49 @@ object ShellStateMachine {
         }
     }
 
-    private fun toggleVolumeChannel(
+    private fun stepSoundSetting(
         state: ShellNavState,
-        screen: ShellScreen.VolumeSetup
+        screen: ShellScreen.VolumeSetup,
+        delta: Int
     ): ShellReduceResult {
-        val nextChannel = if (screen.selectedChannel == VolumeChannel.RING) {
-            VolumeChannel.CALL
-        } else {
-            VolumeChannel.RING
-        }
-        return ShellReduceResult(state.copy(screen = screen.copy(selectedChannel = nextChannel)))
+        val count = SoundSettingItem.entries.size
+        val current = screen.selectedIndex.coerceIn(0, count - 1)
+        val step = if (delta < 0) -1 else 1
+        val nextIndex = (current + step + count) % count
+        return ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = nextIndex)))
     }
 
-    private fun selectVolumeChannel(
+    private fun activateSoundSetting(
         state: ShellNavState,
-        channel: VolumeChannel
+        screen: ShellScreen.VolumeSetup,
+        delta: Int
+    ): ShellReduceResult = when (screen.selectedSetting) {
+        SoundSettingItem.RING_VOLUME -> adjustVolume(state, VolumeChannel.RING, delta)
+        SoundSettingItem.CALL_VOLUME -> adjustVolume(state, VolumeChannel.CALL, delta)
+        SoundSettingItem.NOTIFICATION_VOLUME -> adjustVolume(state, VolumeChannel.NOTIFICATION, delta)
+        SoundSettingItem.VIBRATE_CALL -> ShellReduceResult(state, ShellEffect.ToggleVibrateOnCall)
+        SoundSettingItem.VIBRATE_NOTIFICATION ->
+            ShellReduceResult(state, ShellEffect.ToggleVibrateOnNotification)
+    }
+
+    private fun selectSoundSetting(
+        state: ShellNavState,
+        index: Int
     ): ShellReduceResult {
         val screen = state.screen as? ShellScreen.VolumeSetup ?: return ShellReduceResult(state)
-        return ShellReduceResult(state.copy(screen = screen.copy(selectedChannel = channel)))
+        val normalizedIndex = index.coerceIn(0, SoundSettingItem.entries.lastIndex)
+        val currentIndex = screen.selectedIndex.coerceIn(0, SoundSettingItem.entries.lastIndex)
+        if (currentIndex == normalizedIndex) {
+            return when (screen.selectedSetting) {
+                SoundSettingItem.VIBRATE_CALL -> ShellReduceResult(state, ShellEffect.ToggleVibrateOnCall)
+                SoundSettingItem.VIBRATE_NOTIFICATION ->
+                    ShellReduceResult(state, ShellEffect.ToggleVibrateOnNotification)
+                SoundSettingItem.RING_VOLUME,
+                SoundSettingItem.CALL_VOLUME,
+                SoundSettingItem.NOTIFICATION_VOLUME -> ShellReduceResult(state)
+            }
+        }
+        return ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = normalizedIndex)))
     }
 
     private fun adjustVolume(
@@ -1071,8 +1087,13 @@ object ShellStateMachine {
         delta: Int
     ): ShellReduceResult {
         val screen = state.screen as? ShellScreen.VolumeSetup ?: return ShellReduceResult(state)
+        val settingIndex = when (channel) {
+            VolumeChannel.RING -> SoundSettingItem.RING_VOLUME.ordinal
+            VolumeChannel.CALL -> SoundSettingItem.CALL_VOLUME.ordinal
+            VolumeChannel.NOTIFICATION -> SoundSettingItem.NOTIFICATION_VOLUME.ordinal
+        }
         val clampedDelta = delta.coerceIn(-1, 1)
-        val nextState = state.copy(screen = screen.copy(selectedChannel = channel))
+        val nextState = state.copy(screen = screen.copy(selectedIndex = settingIndex))
         if (clampedDelta == 0) return ShellReduceResult(nextState)
         return ShellReduceResult(
             state = nextState,

@@ -22,11 +22,12 @@ class SystemModelsTest {
     }
 
     @Test
-    fun `formats clock in 24h time and Russian short date`() {
+    fun `formats clock in 24h time, full Russian weekday, and ddMMyyyy date`() {
         val sample = LocalDateTime.of(2026, 11, 28, 14, 30)
         val formatted = formatClockState(sample)
         assertEquals("14:30", formatted.timeFormatted)
-        assertEquals("Сб, 28.11.2026", formatted.dateFormatted)
+        assertEquals("Суббота", formatted.weekdayFormatted)
+        assertEquals("28.11.2026", formatted.dateFormatted)
     }
 
     @Test

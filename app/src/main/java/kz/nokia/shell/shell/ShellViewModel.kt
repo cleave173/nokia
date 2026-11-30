@@ -469,10 +469,18 @@ class ShellViewModel(
 
             is ShellEffect.AdjustSystemVolume -> {
                 volumeController.adjust(effect.channel, effect.delta, showSystemUi = false)
-                if (effect.channel == VolumeChannel.RING) {
+                if (effect.channel == VolumeChannel.RING || effect.channel == VolumeChannel.NOTIFICATION) {
                     ringerModeController.refresh()
                     syncSilentFromSystem()
                 }
+            }
+
+            ShellEffect.ToggleVibrateOnCall -> {
+                volumeController.toggleVibrateOnCall()
+            }
+
+            ShellEffect.ToggleVibrateOnNotification -> {
+                volumeController.toggleVibrateOnNotification()
             }
 
             ShellEffect.CaptureCameraPhoto -> {

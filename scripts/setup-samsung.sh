@@ -188,6 +188,8 @@ run_remove_kiosk() {
     echo "  [INFO] Device Owner для $APP_ID не активен."
   fi
 
+  adb_cmd shell settings put global heads_up_notifications_enabled 1 >/dev/null 2>&1 || true
+
   adb_cmd shell cmd role add-role-holder --user 0 android.app.role.HOME com.sec.android.app.launcher >/dev/null 2>&1 || true
   adb_cmd shell cmd role add-role-holder --user 0 android.app.role.DIALER com.samsung.android.dialer >/dev/null 2>&1 || true
   adb_cmd shell am start -a android.settings.HOME_SETTINGS >/dev/null 2>&1 || true
@@ -282,10 +284,22 @@ run_setup() {
     echo "  [WARN] Не удалось задать SCHEDULE_EXACT_ALARM через appops"
   fi
 
+  if adb_cmd shell appops set "$APP_ID" WRITE_SETTINGS allow >/dev/null 2>&1; then
+    echo "  [OK] appops WRITE_SETTINGS = allow"
+  else
+    echo "  [WARN] Не удалось задать WRITE_SETTINGS через appops"
+  fi
+
   if adb_cmd shell dumpsys deviceidle whitelist +"$APP_ID" >/dev/null 2>&1; then
     echo "  [OK] Добавлен в deviceidle whitelist (Doze)"
   else
     echo "  [WARN] Не удалось добавить в deviceidle whitelist"
+  fi
+
+  if adb_cmd shell settings put global heads_up_notifications_enabled 0 >/dev/null 2>&1; then
+    echo "  [OK] Отключены всплывающие баннеры (heads_up_notifications_enabled = 0)"
+  else
+    echo "  [WARN] Не удалось отключить всплывающие баннеры heads_up_notifications_enabled"
   fi
 
   echo "Назначаем роли по умолчанию (Телефон и Главный экран)..."

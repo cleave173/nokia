@@ -195,15 +195,15 @@ fun NokiaShellScreen(
             )
 
             is ShellScreen.VolumeSetup -> VolumeSetupLcdContent(
-                selectedChannel = screen.selectedChannel,
+                selectedIndex = screen.selectedIndex,
                 volumeState = state.volumeState,
-                onSelectChannel = { channel ->
-                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.SelectVolumeChannel(channel))
+                onSelectSetting = { idx ->
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.SelectSoundSetting(idx))
                 },
                 onAdjustVolume = { channel, delta ->
                     dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.AdjustVolume(channel, delta))
                 },
-                onLouderClick = {
+                onPrimaryActionClick = {
                     dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft)
                 },
                 onBackClick = {
@@ -307,7 +307,11 @@ private fun NokiaShellHomePreview() {
                 screen = ShellScreen.Home,
                 battery = BatteryState(percent = 87, isCharging = false),
                 network = NetworkState(operatorName = "Beeline", signalBars = 4, hasSim = true),
-                clock = ClockState(timeFormatted = "14:30", dateFormatted = "Сб, 28.11.2026")
+                clock = ClockState(
+                    timeFormatted = "14:30",
+                    weekdayFormatted = "Суббота",
+                    dateFormatted = "28.11.2026"
+                )
             ),
             onAction = {},
             onKeyTouchDown = {}

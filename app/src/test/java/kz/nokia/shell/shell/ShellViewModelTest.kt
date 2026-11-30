@@ -58,7 +58,7 @@ class ShellViewModelTest {
     fun `integrates contacts, sms, flashlight, alarm scheduling, camera torch safety, and ussd`() {
         val battery = MutableStateFlow(BatteryState(percent = 87, isCharging = false))
         val network = MutableStateFlow(NetworkState(operatorName = "Beeline", signalBars = 4, hasSim = true))
-        val clock = MutableStateFlow(ClockState(timeFormatted = "14:30", dateFormatted = "Сб, 28.11.2026"))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "14:30", weekdayFormatted = "Суббота", dateFormatted = "28.11.2026"))
         val contacts = MutableStateFlow<ContactsLoadState>(
             ContactsLoadState.Loaded(
                 listOf(ContactItem(1L, "Анна Петровна Иванова", "+77012345678", "7012345678"))
@@ -170,7 +170,7 @@ class ShellViewModelTest {
     fun `admin code requires PIN, emits host actions, and persists PIN update`() {
         val battery = MutableStateFlow(BatteryState(percent = 95, isCharging = false))
         val network = MutableStateFlow(NetworkState(operatorName = "Kcell", signalBars = 3, hasSim = true))
-        val clock = MutableStateFlow(ClockState(timeFormatted = "15:00", dateFormatted = "Сб, 28.11.2026"))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "15:00", weekdayFormatted = "Суббота", dateFormatted = "28.11.2026"))
         val pinStore = InMemoryAdminPinStore("0000")
         val statusFlow = MutableStateFlow(KioskSystemStatus(isDefaultDialer = false, isDefaultLauncher = false))
         var refreshCount = 0
@@ -267,7 +267,7 @@ class ShellViewModelTest {
     fun `failed callExecutor transitions to CallError from dialer, contacts, call log, and speed dial`() {
         val battery = MutableStateFlow(BatteryState(percent = 70, isCharging = false))
         val network = MutableStateFlow(NetworkState(operatorName = "Beeline", signalBars = 4, hasSim = true))
-        val clock = MutableStateFlow(ClockState(timeFormatted = "16:10", dateFormatted = "Сб, 28.11.2026"))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "16:10", weekdayFormatted = "Суббота", dateFormatted = "28.11.2026"))
         val contacts = MutableStateFlow<ContactsLoadState>(
             ContactsLoadState.Loaded(
                 listOf(ContactItem(1L, "Серик", "+77012345678", "7012345678"))
@@ -339,7 +339,7 @@ class ShellViewModelTest {
     fun `keeps ContactDetail and MessageDetail bound to stable IDs, avoids overwriting slot 2, and emits long-press feedback`() {
         val battery = MutableStateFlow(BatteryState(percent = 80, isCharging = false))
         val network = MutableStateFlow(NetworkState(operatorName = "Beeline", signalBars = 4, hasSim = true))
-        val clock = MutableStateFlow(ClockState(timeFormatted = "17:00", dateFormatted = "Сб, 28.11.2026"))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "17:00", weekdayFormatted = "Суббота", dateFormatted = "28.11.2026"))
         val contacts = MutableStateFlow<ContactsLoadState>(
             ContactsLoadState.Loaded(
                 listOf(
@@ -441,7 +441,7 @@ class ShellViewModelTest {
     fun `manages speed dial 2-9 slots from service menu and saves new contact via contactAdder`() {
         val battery = MutableStateFlow(BatteryState(percent = 85, isCharging = false))
         val network = MutableStateFlow(NetworkState(operatorName = "Kcell", signalBars = 4, hasSim = true))
-        val clock = MutableStateFlow(ClockState(timeFormatted = "18:00", dateFormatted = "Сб, 28.11.2026"))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "18:00", weekdayFormatted = "Суббота", dateFormatted = "28.11.2026"))
         val contacts = MutableStateFlow<ContactsLoadState>(
             ContactsLoadState.Loaded(
                 listOf(ContactItem(77L, "Дочь Алия", "+77015556677", "7015556677"))
@@ -508,17 +508,24 @@ class ShellViewModelTest {
     }
 
     @Test
-    fun `adjusts ring and call volume via Menu 8, syncs silent mode, and tracks hardware volume changes`() {
+    fun `adjusts sound settings via Menu 8, syncs silent mode, toggles vibration, and tracks hardware volume changes`() {
         val battery = MutableStateFlow(BatteryState(percent = 90, isCharging = false))
         val network = MutableStateFlow(NetworkState(operatorName = "Beeline", signalBars = 4, hasSim = true))
-        val clock = MutableStateFlow(ClockState(timeFormatted = "19:00", dateFormatted = "Пн, 30.11.2026"))
+        val clock = MutableStateFlow(
+            ClockState(timeFormatted = "19:00", weekdayFormatted = "Понедельник", dateFormatted = "30.11.2026")
+        )
         val volumeFlow = MutableStateFlow(
             kz.nokia.shell.system.VolumeState(
                 ringLevel = 0,
                 ringMax = 7,
                 callLevel = 4,
                 callMax = 7,
-                isRingSilent = true
+                notificationLevel = 3,
+                notificationMax = 7,
+                isRingSilent = true,
+                isNotificationSilent = false,
+                vibrateOnCall = true,
+                vibrateOnNotification = true
             )
         )
         val systemSilentFlow = MutableStateFlow(true)
@@ -551,7 +558,21 @@ class ShellViewModelTest {
                         val next = (cur.callLevel + delta).coerceIn(0, cur.callMax)
                         cur.copy(callLevel = next)
                     }
+                    kz.nokia.shell.system.VolumeChannel.NOTIFICATION -> {
+                        val next = (cur.notificationLevel + delta).coerceIn(0, cur.notificationMax)
+                        cur.copy(notificationLevel = next, isNotificationSilent = next == 0)
+                    }
                 }
+            }
+
+            override fun toggleVibrateOnCall() {
+                val cur = volumeFlow.value
+                volumeFlow.value = cur.copy(vibrateOnCall = !cur.vibrateOnCall)
+            }
+
+            override fun toggleVibrateOnNotification() {
+                val cur = volumeFlow.value
+                volumeFlow.value = cur.copy(vibrateOnNotification = !cur.vibrateOnNotification)
             }
         }
 
@@ -564,11 +585,11 @@ class ShellViewModelTest {
         )
         assertTrue(viewModel.uiState.value.isSilentMode)
 
-        // Open Menu -> item 8 (Громкость) -> raise RING from 0 to 1 -> isSilentMode clears
+        // Open Menu -> item 8 (Звук) -> raise RING from 0 to 1 -> isSilentMode clears
         viewModel.dispatch(ShellAction.PressOk)
         viewModel.dispatch(ShellAction.PressDigit('8'))
         assertEquals(
-            ShellScreen.VolumeSetup(selectedChannel = kz.nokia.shell.system.VolumeChannel.RING, returnToMenu = true),
+            ShellScreen.VolumeSetup(selectedIndex = SoundSettingItem.RING_VOLUME.ordinal, returnToMenu = true),
             viewModel.uiState.value.screen
         )
         viewModel.dispatch(ShellAction.PressRight)
@@ -576,10 +597,31 @@ class ShellViewModelTest {
         assertEquals(1, viewModel.uiState.value.volumeState.ringLevel)
         assertFalse(viewModel.uiState.value.isSilentMode)
 
-        // Switch channel to CALL and adjust up
+        // Switch setting to CALL and adjust up
         viewModel.dispatch(ShellAction.PressDown)
         viewModel.dispatch(ShellAction.PressLeftSoft)
         assertEquals(5, viewModel.uiState.value.volumeState.callLevel)
+
+        // Switch setting to NOTIFICATION and adjust up
+        viewModel.dispatch(ShellAction.PressDown)
+        viewModel.dispatch(ShellAction.PressRight)
+        assertEquals(4, viewModel.uiState.value.volumeState.notificationLevel)
+        assertEquals(
+            Triple(kz.nokia.shell.system.VolumeChannel.NOTIFICATION, +1, false),
+            adjustCalls.last()
+        )
+
+        // Switch setting to VIBRATE_CALL and toggle via Left
+        viewModel.dispatch(ShellAction.PressDown)
+        viewModel.dispatch(ShellAction.PressLeft)
+        assertFalse(viewModel.uiState.value.volumeState.vibrateOnCall)
+
+        // Switch setting to VIBRATE_NOTIFICATION and toggle via Ok + re-tap touch row
+        viewModel.dispatch(ShellAction.PressDown)
+        viewModel.dispatch(ShellAction.PressOk)
+        assertFalse(viewModel.uiState.value.volumeState.vibrateOnNotification)
+        viewModel.dispatch(ShellAction.SelectSoundSetting(SoundSettingItem.VIBRATE_NOTIFICATION.ordinal))
+        assertTrue(viewModel.uiState.value.volumeState.vibrateOnNotification)
 
         // Simulate hardware volume button lowering RING to silent externally
         volumeFlow.value = volumeFlow.value.copy(ringLevel = 0, isRingSilent = true)

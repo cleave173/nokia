@@ -19,7 +19,8 @@ data class NetworkState(
 
 data class ClockState(
     val timeFormatted: String = "00:00",
-    val dateFormatted: String = "Пн, 01.01.2026"
+    val weekdayFormatted: String = "Понедельник",
+    val dateFormatted: String = "01.01.2026"
 )
 
 /**
@@ -41,21 +42,22 @@ private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:
 private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
 /**
- * Форматирует локальные дату и время в эталонном 24-часовом русском формате LCD (`Сб, 28.11.2026`).
+ * Форматирует локальные время, полный день недели и дату в русском 24-часовом формате LCD (`Суббота`, `28.11.2026`).
  */
 fun formatClockState(dateTime: LocalDateTime): ClockState {
     val weekday = when (dateTime.dayOfWeek) {
-        DayOfWeek.MONDAY -> "Пн"
-        DayOfWeek.TUESDAY -> "Вт"
-        DayOfWeek.WEDNESDAY -> "Ср"
-        DayOfWeek.THURSDAY -> "Чт"
-        DayOfWeek.FRIDAY -> "Пт"
-        DayOfWeek.SATURDAY -> "Сб"
-        DayOfWeek.SUNDAY -> "Вс"
+        DayOfWeek.MONDAY -> "Понедельник"
+        DayOfWeek.TUESDAY -> "Вторник"
+        DayOfWeek.WEDNESDAY -> "Среда"
+        DayOfWeek.THURSDAY -> "Четверг"
+        DayOfWeek.FRIDAY -> "Пятница"
+        DayOfWeek.SATURDAY -> "Суббота"
+        DayOfWeek.SUNDAY -> "Воскресенье"
     }
     return ClockState(
         timeFormatted = dateTime.format(TIME_FORMATTER),
-        dateFormatted = "$weekday, ${dateTime.format(DATE_FORMATTER)}"
+        weekdayFormatted = weekday,
+        dateFormatted = dateTime.format(DATE_FORMATTER)
     )
 }
 

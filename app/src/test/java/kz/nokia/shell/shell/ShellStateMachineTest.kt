@@ -69,7 +69,7 @@ class ShellStateMachineTest {
             "Будильник",
             "Камера",
             "Фотографии",
-            "Громкость"
+            "Звук"
         )
         assertEquals(expectedTitles, NokiaMenuItem.entries.map { it.title })
 
@@ -82,15 +82,34 @@ class ShellStateMachineTest {
         state = ShellStateMachine.reduce(state, ShellAction.PressDown, testContext).state
         assertEquals(ShellScreen.Menu(0), state.screen)
 
-        // Open item 8 (Громкость, index 7), switch channel ▲/▼, adjust ◀/▶/ОК/touch, verify Back -> Menu(7)
-        val volumeOpen = ShellStateMachine.reduce(state, ShellAction.PressDigit('8'), testContext)
+        // Open item 8 (Звук, index 7), cycle all 5 SoundSettingItem entries, adjust levels and vibrations
+        val soundOpen = ShellStateMachine.reduce(state, ShellAction.PressDigit('8'), testContext)
         assertEquals(
-            ShellScreen.VolumeSetup(selectedChannel = kz.nokia.shell.system.VolumeChannel.RING, returnToMenu = true),
-            volumeOpen.state.screen
+            ShellScreen.VolumeSetup(selectedIndex = SoundSettingItem.RING_VOLUME.ordinal, returnToMenu = true),
+            soundOpen.state.screen
         )
-        val switchToCall = ShellStateMachine.reduce(volumeOpen.state, ShellAction.PressDown, testContext)
+        val wrappedUpToVibSms = ShellStateMachine.reduce(soundOpen.state, ShellAction.PressUp, testContext)
         assertEquals(
-            ShellScreen.VolumeSetup(selectedChannel = kz.nokia.shell.system.VolumeChannel.CALL, returnToMenu = true),
+            ShellScreen.VolumeSetup(selectedIndex = SoundSettingItem.VIBRATE_NOTIFICATION.ordinal, returnToMenu = true),
+            wrappedUpToVibSms.state.screen
+        )
+        assertEquals(
+            ShellEffect.ToggleVibrateOnNotification,
+            ShellStateMachine.reduce(wrappedUpToVibSms.state, ShellAction.PressOk, testContext).effect
+        )
+        // Re-tap already selected vibration row toggles immediately
+        assertEquals(
+            ShellEffect.ToggleVibrateOnNotification,
+            ShellStateMachine.reduce(
+                wrappedUpToVibSms.state,
+                ShellAction.SelectSoundSetting(SoundSettingItem.VIBRATE_NOTIFICATION.ordinal),
+                testContext
+            ).effect
+        )
+
+        val switchToCall = ShellStateMachine.reduce(soundOpen.state, ShellAction.PressDown, testContext)
+        assertEquals(
+            ShellScreen.VolumeSetup(selectedIndex = SoundSettingItem.CALL_VOLUME.ordinal, returnToMenu = true),
             switchToCall.state.screen
         )
         assertEquals(
@@ -101,17 +120,26 @@ class ShellStateMachineTest {
             ShellEffect.AdjustSystemVolume(kz.nokia.shell.system.VolumeChannel.CALL, +1),
             ShellStateMachine.reduce(switchToCall.state, ShellAction.PressRight, testContext).effect
         )
+
+        val switchToNotification = ShellStateMachine.reduce(switchToCall.state, ShellAction.PressDown, testContext)
         assertEquals(
-            ShellEffect.AdjustSystemVolume(kz.nokia.shell.system.VolumeChannel.CALL, +1),
-            ShellStateMachine.reduce(switchToCall.state, ShellAction.PressOk, testContext).effect
+            ShellEffect.AdjustSystemVolume(kz.nokia.shell.system.VolumeChannel.NOTIFICATION, +1),
+            ShellStateMachine.reduce(switchToNotification.state, ShellAction.PressOk, testContext).effect
         )
+
+        val switchToVibCall = ShellStateMachine.reduce(switchToNotification.state, ShellAction.PressDown, testContext)
+        assertEquals(
+            ShellEffect.ToggleVibrateOnCall,
+            ShellStateMachine.reduce(switchToVibCall.state, ShellAction.PressLeft, testContext).effect
+        )
+
         val touchRingMinus = ShellStateMachine.reduce(
-            switchToCall.state,
+            switchToVibCall.state,
             ShellAction.AdjustVolume(kz.nokia.shell.system.VolumeChannel.RING, -1),
             testContext
         )
         assertEquals(
-            ShellScreen.VolumeSetup(selectedChannel = kz.nokia.shell.system.VolumeChannel.RING, returnToMenu = true),
+            ShellScreen.VolumeSetup(selectedIndex = SoundSettingItem.RING_VOLUME.ordinal, returnToMenu = true),
             touchRingMinus.state.screen
         )
         assertEquals(

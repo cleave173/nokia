@@ -28,7 +28,21 @@ enum class NokiaMenuItem(
     ALARM(5, "Будильник"),
     CAMERA(6, "Камера"),
     PHOTOS(7, "Фотографии"),
-    VOLUME(8, "Громкость")
+    VOLUME(8, "Звук")
+}
+
+/**
+ * Строки экрана настройки звука («Меню → 8. Звук»).
+ */
+enum class SoundSettingItem(
+    val number: Int,
+    val title: String
+) {
+    RING_VOLUME(1, "Звонок"),
+    CALL_VOLUME(2, "Разговор"),
+    NOTIFICATION_VOLUME(3, "Уведомления"),
+    VIBRATE_CALL(4, "Вибро звонка"),
+    VIBRATE_NOTIFICATION(5, "Вибро уведомл.")
 }
 
 /**
@@ -114,9 +128,12 @@ sealed interface ShellScreen {
     ) : ShellScreen
 
     data class VolumeSetup(
-        val selectedChannel: VolumeChannel = VolumeChannel.RING,
+        val selectedIndex: Int = 0,
         val returnToMenu: Boolean = true
-    ) : ShellScreen
+    ) : ShellScreen {
+        val selectedSetting: SoundSettingItem
+            get() = SoundSettingItem.entries[selectedIndex.coerceIn(0, SoundSettingItem.entries.lastIndex)]
+    }
 
     data class CameraCapture(
         val returnToMenu: Boolean = true
@@ -200,6 +217,8 @@ sealed interface ShellEffect {
     data class AdjustAlarmHour(val delta: Int) : ShellEffect
     data class AdjustAlarmMinute(val deltaSteps: Int) : ShellEffect
     data class AdjustSystemVolume(val channel: VolumeChannel, val delta: Int) : ShellEffect
+    data object ToggleVibrateOnCall : ShellEffect
+    data object ToggleVibrateOnNotification : ShellEffect
     data object CaptureCameraPhoto : ShellEffect
     data object RefreshData : ShellEffect
     data object RefreshAdminStatus : ShellEffect
