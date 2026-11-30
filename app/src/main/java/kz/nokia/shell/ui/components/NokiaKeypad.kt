@@ -1,5 +1,8 @@
 package kz.nokia.shell.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -32,14 +36,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +83,32 @@ private val KEYPAD_ROWS = listOf(
     )
 )
 
+internal data class DpadLayoutMetrics(
+    val dpadSizeDp: Float,
+    val softKeyHeightDp: Float,
+    val ringSizeDp: Float,
+    val okSocketSizeDp: Float,
+    val okButtonSizeDp: Float,
+    val ringBandWidthDp: Float
+)
+
+internal fun calculateDpadLayoutMetrics(availableWidthDp: Float): DpadLayoutMetrics {
+    val dpadSizeDp = (availableWidthDp * 0.48f).coerceIn(148f, 174f)
+    val softKeyHeightDp = (dpadSizeDp * 0.37f).coerceIn(50f, 62f)
+    val ringSizeDp = dpadSizeDp - 6f
+    val okSocketSizeDp = ringSizeDp * 0.49f
+    val okButtonSizeDp = okSocketSizeDp - 7f
+    val ringBandWidthDp = (ringSizeDp - okSocketSizeDp) / 2f
+    return DpadLayoutMetrics(
+        dpadSizeDp = dpadSizeDp,
+        softKeyHeightDp = softKeyHeightDp,
+        ringSizeDp = ringSizeDp,
+        okSocketSizeDp = okSocketSizeDp,
+        okButtonSizeDp = okButtonSizeDp,
+        ringBandWidthDp = ringBandWidthDp
+    )
+}
+
 /**
  * Средний блок навигации (строго 3 колонки одинаковой высоты):
  * левая софт-кнопка + зелёная поднятая трубка, хромированное кольцо ▲▼◀▶ с кнопкой «ОК» строго по центру,
@@ -102,22 +133,23 @@ fun NokiaNavigationCluster(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
-        val dpadSize = minOf(140.dp, maxWidth * 0.42f).coerceIn(116.dp, 140.dp)
-        val softKeyHeight = (dpadSize * 0.36f).coerceIn(42.dp, 50.dp)
+        val metrics = calculateDpadLayoutMetrics(maxWidth.value)
+        val dpadSize = metrics.dpadSizeDp.dp
+        val softKeyHeight = metrics.softKeyHeightDp.dp
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(dpadSize),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Left column: Left Soft + Green Raised Call
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 SoftKeyButton(
                     onClick = onLeftSoft,
@@ -151,7 +183,7 @@ fun NokiaNavigationCluster(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 SoftKeyButton(
                     onClick = onRightSoft,
@@ -184,9 +216,41 @@ fun NokiaCircularDpad(
     onTouchDown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ringSize = size - 8.dp
-    val okSocketSize = ringSize * 0.56f
-    val okButtonSize = okSocketSize - 8.dp
+    val ringSize = size - 6.dp
+    val okSocketSize = ringSize * 0.49f
+    val okButtonSize = okSocketSize - 7.dp
+    val arrowCenterOffset = ringSize * 0.045f
+
+    val upInteraction = remember { MutableInteractionSource() }
+    val downInteraction = remember { MutableInteractionSource() }
+    val leftInteraction = remember { MutableInteractionSource() }
+    val rightInteraction = remember { MutableInteractionSource() }
+
+    val upPressed by upInteraction.collectIsPressedAsState()
+    val downPressed by downInteraction.collectIsPressedAsState()
+    val leftPressed by leftInteraction.collectIsPressedAsState()
+    val rightPressed by rightInteraction.collectIsPressedAsState()
+
+    val upGlow by animateFloatAsState(
+        targetValue = if (upPressed) 1f else 0f,
+        animationSpec = tween(durationMillis = if (upPressed) 60 else 180),
+        label = "dpadUpGlow"
+    )
+    val downGlow by animateFloatAsState(
+        targetValue = if (downPressed) 1f else 0f,
+        animationSpec = tween(durationMillis = if (downPressed) 60 else 180),
+        label = "dpadDownGlow"
+    )
+    val leftGlow by animateFloatAsState(
+        targetValue = if (leftPressed) 1f else 0f,
+        animationSpec = tween(durationMillis = if (leftPressed) 60 else 180),
+        label = "dpadLeftGlow"
+    )
+    val rightGlow by animateFloatAsState(
+        targetValue = if (rightPressed) 1f else 0f,
+        animationSpec = tween(durationMillis = if (rightPressed) 60 else 180),
+        label = "dpadRightGlow"
+    )
 
     Box(
         modifier = modifier
@@ -197,7 +261,7 @@ fun NokiaCircularDpad(
                     listOf(NokiaColors.DpadWellTop, NokiaColors.DpadWellBottom)
                 )
             )
-            .padding(4.dp),
+            .padding(3.dp),
         contentAlignment = Alignment.Center
     ) {
         // Outer 3D bottom lip of chrome ring
@@ -221,83 +285,106 @@ fun NokiaCircularDpad(
                     )
                     .border(2.dp, NokiaColors.ChromeBorder, CircleShape)
             ) {
-                // 4 diagonal 45-degree notches
+                // Pressed 90-degree sapphire glow sectors beneath the 45-degree notches & OK socket
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = this.size.width
                     val h = this.size.height
+                    val highlightInset = 3.dp.toPx()
+                    val highlightStroke = 3.dp.toPx()
+
+                    val sectors = listOf(
+                        -135f to upGlow,
+                        -45f to rightGlow,
+                        45f to downGlow,
+                        135f to leftGlow
+                    )
+                    for ((startAngle, glow) in sectors) {
+                        if (glow > 0.01f) {
+                            drawArc(
+                                color = NokiaColors.DpadGlowFill.copy(alpha = 0.80f * glow),
+                                startAngle = startAngle,
+                                sweepAngle = 90f,
+                                useCenter = true
+                            )
+                            drawArc(
+                                color = NokiaColors.DpadGlowHighlight.copy(alpha = 0.55f * glow),
+                                startAngle = startAngle + 2f,
+                                sweepAngle = 86f,
+                                useCenter = false,
+                                topLeft = Offset(highlightInset, highlightInset),
+                                size = Size(w - highlightInset * 2f, h - highlightInset * 2f),
+                                style = Stroke(width = highlightStroke, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+
                     val stroke = 1.5.dp.toPx()
                     val outer = 0.15f
-                    val inner = 0.31f
-
-                    drawLine(
-                        color = NokiaColors.ChromeNotch,
-                        start = Offset(w * outer, h * outer),
-                        end = Offset(w * inner, h * inner),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = NokiaColors.ChromeNotch,
-                        start = Offset(w * (1f - outer), h * outer),
-                        end = Offset(w * (1f - inner), h * inner),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = NokiaColors.ChromeNotch,
-                        start = Offset(w * outer, h * (1f - outer)),
-                        end = Offset(w * inner, h * (1f - inner)),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = NokiaColors.ChromeNotch,
-                        start = Offset(w * (1f - outer), h * (1f - outer)),
-                        end = Offset(w * (1f - inner), h * (1f - inner)),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round
-                    )
+                    val inner = 0.32f
+                    for (xFlip in listOf(false, true)) {
+                        for (yFlip in listOf(false, true)) {
+                            val ox = if (xFlip) 1f - outer else outer
+                            val ix = if (xFlip) 1f - inner else inner
+                            val oy = if (yFlip) 1f - outer else outer
+                            val iy = if (yFlip) 1f - inner else inner
+                            drawLine(
+                                color = NokiaColors.ChromeNotch,
+                                start = Offset(w * ox, h * oy),
+                                end = Offset(w * ix, h * iy),
+                                strokeWidth = stroke,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                    }
                 }
 
-                // 4 direction buttons with widened elderly-friendly hit targets
+                // 4 direction buttons with widened hit targets overlapping under OK socket (no dead gaps)
                 DpadDirectionButton(
                     symbol = "▲",
+                    contentPadding = PaddingValues(bottom = arrowCenterOffset),
+                    interactionSource = upInteraction,
                     onClick = onUp,
                     onTouchDown = onTouchDown,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 1.dp)
-                        .size(width = ringSize * 0.48f, height = ringSize * 0.28f)
+                        .size(width = ringSize * 0.56f, height = ringSize * 0.30f)
                 )
                 DpadDirectionButton(
                     symbol = "▼",
+                    contentPadding = PaddingValues(top = arrowCenterOffset),
+                    interactionSource = downInteraction,
                     onClick = onDown,
                     onTouchDown = onTouchDown,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 1.dp)
-                        .size(width = ringSize * 0.48f, height = ringSize * 0.28f)
+                        .size(width = ringSize * 0.56f, height = ringSize * 0.30f)
                 )
                 DpadDirectionButton(
                     symbol = "◀",
+                    contentPadding = PaddingValues(end = arrowCenterOffset),
+                    interactionSource = leftInteraction,
                     onClick = onLeft,
                     onTouchDown = onTouchDown,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = 1.dp)
-                        .size(width = ringSize * 0.28f, height = ringSize * 0.48f)
+                        .size(width = ringSize * 0.30f, height = ringSize * 0.56f)
                 )
                 DpadDirectionButton(
                     symbol = "▶",
+                    contentPadding = PaddingValues(start = arrowCenterOffset),
+                    interactionSource = rightInteraction,
                     onClick = onRight,
                     onTouchDown = onTouchDown,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .padding(end = 1.dp)
-                        .size(width = ringSize * 0.28f, height = ringSize * 0.48f)
+                        .size(width = ringSize * 0.30f, height = ringSize * 0.56f)
                 )
 
-                // Strictly centered dark socket + sapphire 3D OK button
+                // Strictly centered dark socket + sapphire 3D OK button (last in z-order)
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -321,12 +408,23 @@ fun NokiaCircularDpad(
 @Composable
 private fun DpadDirectionButton(
     symbol: String,
+    contentPadding: PaddingValues,
+    interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
     onTouchDown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val arrowColor by animateColorAsState(
+        targetValue = if (isPressed) Color.White else NokiaColors.DpadInk,
+        animationSpec = tween(durationMillis = if (isPressed) 60 else 180),
+        label = "dpadArrowColor"
+    )
+    val arrowScale by animateFloatAsState(
+        targetValue = if (isPressed) 1.16f else 1f,
+        animationSpec = tween(durationMillis = if (isPressed) 60 else 180),
+        label = "dpadArrowScale"
+    )
 
     LaunchedEffect(isPressed) {
         if (isPressed) onTouchDown()
@@ -334,8 +432,6 @@ private fun DpadDirectionButton(
 
     Box(
         modifier = modifier
-            .scale(if (isPressed) 0.86f else 1f)
-            .alpha(if (isPressed) 0.7f else 1f)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -345,9 +441,12 @@ private fun DpadDirectionButton(
     ) {
         Text(
             text = symbol,
-            color = NokiaColors.DpadInk,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Black
+            color = arrowColor,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Black,
+            modifier = Modifier
+                .padding(contentPadding)
+                .scale(arrowScale)
         )
     }
 }
@@ -496,7 +595,7 @@ fun NokiaNumericKeypad(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         for (row in KEYPAD_ROWS) {
             Row(
@@ -527,18 +626,18 @@ fun NokiaNumericKeypad(
                                 text = key.digit.toString(),
                                 color = Color.White,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 23.sp,
+                                fontSize = 22.sp,
                                 fontWeight = FontWeight.Black,
-                                lineHeight = 23.sp
+                                lineHeight = 22.sp
                             )
                             Text(
                                 text = key.subLabel,
                                 color = NokiaColors.KeySubLabel,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.4.sp,
-                                lineHeight = 12.sp
+                                lineHeight = 11.sp
                             )
                             if (key.hasTactileBump) {
                                 Spacer(modifier = Modifier.height(2.dp))

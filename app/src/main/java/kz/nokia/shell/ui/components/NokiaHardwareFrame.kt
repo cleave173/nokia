@@ -57,13 +57,13 @@ fun NokiaHardwareFrame(
                     .union(WindowInsets.statusBars)
                     .union(WindowInsets.navigationBars)
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         LcdBezelContainer(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.39f)
+                .weight(0.40f)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 LcdStatusBar(
@@ -98,7 +98,7 @@ fun NokiaHardwareFrame(
             onDigitTouchDown = onTouchDown,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.42f)
+                .weight(0.35f)
         )
 
         Spacer(modifier = Modifier.height(2.dp))

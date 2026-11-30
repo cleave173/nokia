@@ -63,6 +63,8 @@ object NokiaColors {
     val ChromeShadow = Color(0xFF3F4654)
     val ChromeNotch = Color(0x590F172A)
     val DpadInk = Color(0xFF141923)
+    val DpadGlowFill = Color(0xFF3B82F6)
+    val DpadGlowHighlight = Color(0xFFBFDBFE)
 
     val OkWell = Color(0xFF0D1016)
     val OkTop = Color(0xFF4B74BD)
