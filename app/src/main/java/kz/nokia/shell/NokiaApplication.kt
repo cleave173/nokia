@@ -18,6 +18,7 @@ import kz.nokia.shell.system.AndroidClockMonitor
 import kz.nokia.shell.system.AndroidFlashlightController
 import kz.nokia.shell.system.AndroidShellFeedback
 import kz.nokia.shell.system.AndroidTelephonyMonitor
+import kz.nokia.shell.system.AndroidVolumeController
 import kz.nokia.shell.telecom.AndroidPhoneAccountResolver
 import kz.nokia.shell.telecom.CallNotificationHelper
 import kz.nokia.shell.telecom.CallStateRepository
@@ -50,6 +51,8 @@ class NokiaApplication : Application() {
     lateinit var speedDialStore: SharedPreferencesSpeedDialStore
         private set
     lateinit var ringerModeController: AndroidRingerModeController
+        private set
+    lateinit var volumeController: AndroidVolumeController
         private set
     lateinit var flashlightController: AndroidFlashlightController
         private set
@@ -89,6 +92,7 @@ class NokiaApplication : Application() {
         }
         speedDialStore = SharedPreferencesSpeedDialStore(this)
         ringerModeController = AndroidRingerModeController(this)
+        volumeController = AndroidVolumeController(this)
         flashlightController = AndroidFlashlightController(this)
         alarmStore = SharedPreferencesAlarmStore(this)
         alarmScheduler = AndroidAlarmScheduler(this)
@@ -112,6 +116,7 @@ class NokiaApplication : Application() {
             clockMonitor.start()
             smsBroadcastReceiver.start()
             ringerModeController.startMonitoring()
+            volumeController.startMonitoring()
         }
         activeMonitorClients++
     }
@@ -126,6 +131,7 @@ class NokiaApplication : Application() {
             clockMonitor.stop()
             smsBroadcastReceiver.stop()
             ringerModeController.stopMonitoring()
+            volumeController.stopMonitoring()
             shellFeedback.release()
         }
     }

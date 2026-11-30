@@ -1,5 +1,7 @@
 package kz.nokia.shell.shell
 
+import kz.nokia.shell.system.VolumeChannel
+
 /**
  * Все пользовательские действия (как с 3D-кнопок нижней панели, так и касанием по LCD).
  */
@@ -27,6 +29,8 @@ sealed interface ShellAction {
     data class PickSpeedDialContact(val contactIndex: Int) : ShellAction
     data class OpenAddContact(val returnToServiceMenu: Boolean) : ShellAction
     data class SubmitNewContact(val name: String, val phone: String) : ShellAction
+    data class SelectVolumeChannel(val channel: VolumeChannel) : ShellAction
+    data class AdjustVolume(val channel: VolumeChannel, val delta: Int) : ShellAction
     data object CapturePhoto : ShellAction
     data object TogglePhotoFullscreen : ShellAction
     data class OpenDialerWithNumber(val rawNumber: String) : ShellAction

@@ -207,21 +207,23 @@ class ShellViewModelTest {
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), viewModel.uiState.value.screen)
         assertEquals(1, refreshCount)
 
-        // Trigger Dialer (4), Home (5), and Settings (8) host actions
+        // Trigger Dialer (4), Home (5), Revoke permissions (7), and Settings (9) host actions
         viewModel.dispatch(ShellAction.PressDigit('4'))
         viewModel.dispatch(ShellAction.PressDigit('5'))
-        viewModel.dispatch(ShellAction.PressDigit('8'))
+        viewModel.dispatch(ShellAction.PressDigit('7'))
+        viewModel.dispatch(ShellAction.PressDigit('9'))
         assertEquals(
             listOf(
                 AdminHostAction.RequestDialerRole,
                 AdminHostAction.RequestHomeRole,
+                AdminHostAction.RevokeRuntimePermissions,
                 AdminHostAction.OpenAndroidSettings
             ),
             emittedActions
         )
 
-        // Change PIN to 2580 (item 9)
-        viewModel.dispatch(ShellAction.PressDigit('9'))
+        // Change PIN to 2580 (item 10 / '0' key)
+        viewModel.dispatch(ShellAction.PressDigit('0'))
         assertEquals(ShellScreen.AdminPinChange(), viewModel.uiState.value.screen)
         "2580".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
         viewModel.dispatch(ShellAction.PressOk)
@@ -234,8 +236,8 @@ class ShellViewModelTest {
             viewModel.uiState.value.screen
         )
 
-        // Exit to Home (item 10 / '0' key) and verify old PIN is rejected while new PIN 2580 unlocks
-        viewModel.dispatch(ShellAction.PressDigit('0'))
+        // Exit to Home (item 11) and verify old PIN is rejected while new PIN 2580 unlocks
+        viewModel.dispatch(ShellAction.TapServiceMenuItem(ServiceMenuItem.EXIT.ordinal))
         assertEquals(ShellScreen.Home, viewModel.uiState.value.screen)
 
         "*#9999#".forEach { viewModel.dispatch(ShellAction.PressDigit(it)) }
@@ -503,5 +505,85 @@ class ShellViewModelTest {
             ),
             viewModel.uiState.value.screen
         )
+    }
+
+    @Test
+    fun `adjusts ring and call volume via Menu 8, syncs silent mode, and tracks hardware volume changes`() {
+        val battery = MutableStateFlow(BatteryState(percent = 90, isCharging = false))
+        val network = MutableStateFlow(NetworkState(operatorName = "Beeline", signalBars = 4, hasSim = true))
+        val clock = MutableStateFlow(ClockState(timeFormatted = "19:00", dateFormatted = "Пн, 30.11.2026"))
+        val volumeFlow = MutableStateFlow(
+            kz.nokia.shell.system.VolumeState(
+                ringLevel = 0,
+                ringMax = 7,
+                callLevel = 4,
+                callMax = 7,
+                isRingSilent = true
+            )
+        )
+        val systemSilentFlow = MutableStateFlow(true)
+        val ringer = object : RingerModeController {
+            override val isSilent = systemSilentFlow
+            override fun isSystemSilent(): Boolean = systemSilentFlow.value
+            override fun setSilentMode(silent: Boolean): Boolean {
+                systemSilentFlow.value = silent
+                return true
+            }
+        }
+        val adjustCalls = mutableListOf<Triple<kz.nokia.shell.system.VolumeChannel, Int, Boolean>>()
+        val volumeController = object : kz.nokia.shell.system.VolumeController {
+            override val state = volumeFlow
+            override fun adjust(
+                channel: kz.nokia.shell.system.VolumeChannel,
+                delta: Int,
+                showSystemUi: Boolean
+            ) {
+                adjustCalls += Triple(channel, delta, showSystemUi)
+                val cur = volumeFlow.value
+                volumeFlow.value = when (channel) {
+                    kz.nokia.shell.system.VolumeChannel.RING -> {
+                        val next = (cur.ringLevel + delta).coerceIn(0, cur.ringMax)
+                        val silent = next == 0
+                        systemSilentFlow.value = silent
+                        cur.copy(ringLevel = next, isRingSilent = silent)
+                    }
+                    kz.nokia.shell.system.VolumeChannel.CALL -> {
+                        val next = (cur.callLevel + delta).coerceIn(0, cur.callMax)
+                        cur.copy(callLevel = next)
+                    }
+                }
+            }
+        }
+
+        val viewModel = ShellViewModel(
+            batteryFlow = battery,
+            networkFlow = network,
+            clockFlow = clock,
+            ringerModeController = ringer,
+            volumeController = volumeController
+        )
+        assertTrue(viewModel.uiState.value.isSilentMode)
+
+        // Open Menu -> item 8 (Громкость) -> raise RING from 0 to 1 -> isSilentMode clears
+        viewModel.dispatch(ShellAction.PressOk)
+        viewModel.dispatch(ShellAction.PressDigit('8'))
+        assertEquals(
+            ShellScreen.VolumeSetup(selectedChannel = kz.nokia.shell.system.VolumeChannel.RING, returnToMenu = true),
+            viewModel.uiState.value.screen
+        )
+        viewModel.dispatch(ShellAction.PressRight)
+        assertEquals(listOf(Triple(kz.nokia.shell.system.VolumeChannel.RING, +1, false)), adjustCalls)
+        assertEquals(1, viewModel.uiState.value.volumeState.ringLevel)
+        assertFalse(viewModel.uiState.value.isSilentMode)
+
+        // Switch channel to CALL and adjust up
+        viewModel.dispatch(ShellAction.PressDown)
+        viewModel.dispatch(ShellAction.PressLeftSoft)
+        assertEquals(5, viewModel.uiState.value.volumeState.callLevel)
+
+        // Simulate hardware volume button lowering RING to silent externally
+        volumeFlow.value = volumeFlow.value.copy(ringLevel = 0, isRingSilent = true)
+        assertTrue(viewModel.uiState.value.isSilentMode)
+        assertEquals(0, viewModel.uiState.value.volumeState.ringLevel)
     }
 }

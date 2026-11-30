@@ -11,9 +11,11 @@ import kz.nokia.shell.phone.KazakhstanPhoneUtils
 import kz.nokia.shell.system.BatteryState
 import kz.nokia.shell.system.ClockState
 import kz.nokia.shell.system.NetworkState
+import kz.nokia.shell.system.VolumeChannel
+import kz.nokia.shell.system.VolumeState
 
 /**
- * Пункты главного меню строго в порядке классической Nokia B1.1.
+ * Пункты главного меню строго в порядке классической Nokia B1.1 + «Громкость».
  */
 enum class NokiaMenuItem(
     val number: Int,
@@ -25,7 +27,8 @@ enum class NokiaMenuItem(
     FLASHLIGHT(4, "Фонарик"),
     ALARM(5, "Будильник"),
     CAMERA(6, "Камера"),
-    PHOTOS(7, "Фотографии")
+    PHOTOS(7, "Фотографии"),
+    VOLUME(8, "Громкость")
 }
 
 /**
@@ -41,10 +44,11 @@ enum class ServiceMenuItem(
     SET_DIALER(4, "Назначить звонилкой"),
     SET_HOME(5, "Назначить главным экраном"),
     REQUEST_PERMISSIONS(6, "Запросить разрешения"),
-    TOGGLE_KIOSK(7, "Киоск: Вкл/Пауза"),
-    ANDROID_SETTINGS(8, "Настройки Android"),
-    CHANGE_PIN(9, "Сменить PIN"),
-    EXIT(10, "Выход на главный экран")
+    REVOKE_PERMISSIONS(7, "Отозвать разрешения"),
+    TOGGLE_KIOSK(8, "Киоск: Вкл/Пауза"),
+    ANDROID_SETTINGS(9, "Настройки Android"),
+    CHANGE_PIN(10, "Сменить PIN"),
+    EXIT(11, "Выход на главный экран")
 }
 
 sealed interface ShellScreen {
@@ -106,6 +110,11 @@ sealed interface ShellScreen {
     ) : ShellScreen
 
     data class AlarmSetup(
+        val returnToMenu: Boolean = true
+    ) : ShellScreen
+
+    data class VolumeSetup(
+        val selectedChannel: VolumeChannel = VolumeChannel.RING,
         val returnToMenu: Boolean = true
     ) : ShellScreen
 
@@ -190,12 +199,14 @@ sealed interface ShellEffect {
     data object ToggleAlarmEnabled : ShellEffect
     data class AdjustAlarmHour(val delta: Int) : ShellEffect
     data class AdjustAlarmMinute(val deltaSteps: Int) : ShellEffect
+    data class AdjustSystemVolume(val channel: VolumeChannel, val delta: Int) : ShellEffect
     data object CaptureCameraPhoto : ShellEffect
     data object RefreshData : ShellEffect
     data object RefreshAdminStatus : ShellEffect
     data object RequestDialerRole : ShellEffect
     data object RequestHomeRole : ShellEffect
     data object RequestRuntimePermissions : ShellEffect
+    data object RevokeRuntimePermissions : ShellEffect
     data object ToggleKioskMode : ShellEffect
     data object OpenAndroidSettings : ShellEffect
     data class SaveAdminPin(val newPin: String) : ShellEffect
@@ -205,6 +216,7 @@ sealed interface AdminHostAction {
     data object RequestDialerRole : AdminHostAction
     data object RequestHomeRole : AdminHostAction
     data object RequestRuntimePermissions : AdminHostAction
+    data object RevokeRuntimePermissions : AdminHostAction
     data object ToggleKioskMode : AdminHostAction
     data object OpenAndroidSettings : AdminHostAction
 }
@@ -227,6 +239,7 @@ data class ShellUiState(
     val smsState: SmsLoadState = SmsLoadState.Loading,
     val photosState: PhotosLoadState = PhotosLoadState.Loading,
     val alarmConfig: AlarmConfig = AlarmConfig(),
+    val volumeState: VolumeState = VolumeState(),
     val kioskStatus: KioskSystemStatus = KioskSystemStatus(),
     val speedDialAssignments: Map<Char, SpeedDialEntry> = emptyMap(),
     val cameraCaptureTrigger: Int = 0

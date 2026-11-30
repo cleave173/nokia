@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -39,6 +40,12 @@ data class KioskSystemStatus(
     val isIgnoringBatteryOptimizations: Boolean = false
 )
 
+enum class RevokePermissionsResult {
+    SCHEDULED_ON_KILL,
+    NO_GRANTED_PERMISSIONS,
+    OPEN_APP_SETTINGS_FALLBACK
+}
+
 interface KioskController {
     val status: StateFlow<KioskSystemStatus>
     val isAdminPaused: Boolean
@@ -54,7 +61,10 @@ interface KioskController {
     fun buildRequestDialerRoleIntent(): Intent
     fun buildRequestHomeRoleIntent(): Intent
     fun buildSystemSettingsIntent(): Intent
+    fun buildAppDetailsSettingsIntent(): Intent
     fun missingRuntimePermissions(): Array<String>
+    fun grantedRuntimePermissions(): List<String>
+    fun revokeGrantedRuntimePermissions(): RevokePermissionsResult
 
     object NoOp : KioskController {
         private val _status = MutableStateFlow(KioskSystemStatus())
@@ -72,7 +82,11 @@ interface KioskController {
         override fun buildRequestDialerRoleIntent(): Intent = Intent()
         override fun buildRequestHomeRoleIntent(): Intent = Intent()
         override fun buildSystemSettingsIntent(): Intent = Intent()
+        override fun buildAppDetailsSettingsIntent(): Intent = Intent()
         override fun missingRuntimePermissions(): Array<String> = emptyArray()
+        override fun grantedRuntimePermissions(): List<String> = emptyList()
+        override fun revokeGrantedRuntimePermissions(): RevokePermissionsResult =
+            RevokePermissionsResult.NO_GRANTED_PERMISSIONS
     }
 }
 
@@ -273,18 +287,14 @@ class AndroidKioskController(context: Context) : KioskController {
     override fun buildSystemSettingsIntent(): Intent =
         Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    override fun buildAppDetailsSettingsIntent(): Intent =
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", appContext.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
     override fun missingRuntimePermissions(): Array<String> {
-        val candidates = mutableListOf(
-            Manifest.permission.READ_PHONE_STATE,
-            Manifest.permission.CALL_PHONE,
-            Manifest.permission.READ_CALL_LOG,
-            Manifest.permission.WRITE_CALL_LOG,
-            Manifest.permission.READ_CONTACTS,
-            Manifest.permission.WRITE_CONTACTS,
-            Manifest.permission.READ_SMS,
-            Manifest.permission.RECEIVE_SMS,
-            Manifest.permission.CAMERA
-        )
+        val candidates = BASE_RUNTIME_PERMISSIONS.toMutableList()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             candidates += Manifest.permission.POST_NOTIFICATIONS
@@ -299,6 +309,53 @@ class AndroidKioskController(context: Context) : KioskController {
         }
 
         return candidates.filterNot { isGranted(it) }.toTypedArray()
+    }
+
+    override fun grantedRuntimePermissions(): List<String> {
+        val candidates = BASE_RUNTIME_PERMISSIONS.toMutableList()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            candidates += Manifest.permission.POST_NOTIFICATIONS
+            candidates += Manifest.permission.READ_MEDIA_IMAGES
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                candidates += Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            }
+        } else {
+            candidates += Manifest.permission.READ_EXTERNAL_STORAGE
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                candidates += Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }
+        }
+        return candidates.filter { isGranted(it) }
+    }
+
+    override fun revokeGrantedRuntimePermissions(): RevokePermissionsResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return RevokePermissionsResult.OPEN_APP_SETTINGS_FALLBACK
+        }
+        val granted = grantedRuntimePermissions()
+        if (granted.isEmpty()) {
+            return RevokePermissionsResult.NO_GRANTED_PERMISSIONS
+        }
+        return try {
+            appContext.revokeSelfPermissionsOnKill(granted)
+            RevokePermissionsResult.SCHEDULED_ON_KILL
+        } catch (_: RuntimeException) {
+            RevokePermissionsResult.OPEN_APP_SETTINGS_FALLBACK
+        }
+    }
+
+    private companion object {
+        val BASE_RUNTIME_PERMISSIONS = listOf(
+            Manifest.permission.READ_PHONE_STATE,
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.READ_CALL_LOG,
+            Manifest.permission.WRITE_CALL_LOG,
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.WRITE_CONTACTS,
+            Manifest.permission.READ_SMS,
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.CAMERA
+        )
     }
 
     private fun hasPhotosPermission(): Boolean {

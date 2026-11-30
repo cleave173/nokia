@@ -3,6 +3,7 @@ package kz.nokia.shell.shell
 import kz.nokia.shell.data.SpeedDialStore
 import kz.nokia.shell.kiosk.AdminPinValidator
 import kz.nokia.shell.phone.KazakhstanPhoneUtils
+import kz.nokia.shell.system.VolumeChannel
 
 data class ShellReduceContext(
     val contactsCount: Int = 0,
@@ -67,6 +68,8 @@ object ShellStateMachine {
             is ShellAction.PickSpeedDialContact -> handlePickSpeedDialContact(state, action.contactIndex, context)
             is ShellAction.OpenAddContact -> openAddContactForm(state, action.returnToServiceMenu)
             is ShellAction.SubmitNewContact -> submitNewContact(state, action.name, action.phone)
+            is ShellAction.SelectVolumeChannel -> selectVolumeChannel(state, action.channel)
+            is ShellAction.AdjustVolume -> adjustVolume(state, action.channel, action.delta)
             ShellAction.CapturePhoto -> triggerCameraCapture(state)
             ShellAction.TogglePhotoFullscreen -> togglePhotoFullscreen(state)
             is ShellAction.OpenDialerWithNumber -> openDialerWithNumber(state, action.rawNumber)
@@ -93,8 +96,13 @@ object ShellStateMachine {
             }
 
             is ShellScreen.Menu -> {
-                if (symbol in '1'..'7') {
-                    openMenuItem(state, symbol - '1')
+                if (symbol in '1'..'9') {
+                    val idx = symbol - '1'
+                    if (idx in NokiaMenuItem.entries.indices) {
+                        openMenuItem(state, idx)
+                    } else {
+                        ShellReduceResult(state)
+                    }
                 } else {
                     ShellReduceResult(state)
                 }
@@ -228,6 +236,10 @@ object ShellStateMachine {
             is ShellScreen.MessageDetail -> callSmsSenderById(state, screen.messageId, context)
             is ShellScreen.FlashlightControl -> ShellReduceResult(state, ShellEffect.ToggleFlashlight)
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
+            is ShellScreen.VolumeSetup -> ShellReduceResult(
+                state,
+                ShellEffect.AdjustSystemVolume(screen.selectedChannel, +1)
+            )
             is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
             is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
             is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
@@ -280,6 +292,7 @@ object ShellStateMachine {
 
             is ShellScreen.FlashlightControl -> backToMenuOrHome(state, NokiaMenuItem.FLASHLIGHT, screen.returnToMenu)
             is ShellScreen.AlarmSetup -> backToMenuOrHome(state, NokiaMenuItem.ALARM, screen.returnToMenu)
+            is ShellScreen.VolumeSetup -> backToMenuOrHome(state, NokiaMenuItem.VOLUME, screen.returnToMenu)
             is ShellScreen.CameraCapture -> backToMenuOrHome(state, NokiaMenuItem.CAMERA, screen.returnToMenu)
             is ShellScreen.PhotosGallery -> {
                 if (screen.isFullscreen) {
@@ -376,6 +389,10 @@ object ShellStateMachine {
             is ShellScreen.MessageDetail -> callSmsSenderById(state, screen.messageId, context)
             is ShellScreen.FlashlightControl -> ShellReduceResult(state, ShellEffect.ToggleFlashlight)
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.ToggleAlarmEnabled)
+            is ShellScreen.VolumeSetup -> ShellReduceResult(
+                state,
+                ShellEffect.AdjustSystemVolume(screen.selectedChannel, +1)
+            )
             is ShellScreen.CameraCapture -> ShellReduceResult(state, ShellEffect.CaptureCameraPhoto)
             is ShellScreen.PhotosGallery -> togglePhotoFullscreen(state)
             is ShellScreen.AdminPinPrompt -> submitAdminPin(state, screen, context)
@@ -445,6 +462,7 @@ object ShellStateMachine {
                 )
             }
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmMinute(+1))
+            is ShellScreen.VolumeSetup -> toggleVolumeChannel(state, screen)
             is ShellScreen.PhotosGallery -> {
                 stepList(context.photosCount, screen.selectedIndex, -1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
@@ -529,6 +547,7 @@ object ShellStateMachine {
                 )
             }
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmMinute(-1))
+            is ShellScreen.VolumeSetup -> toggleVolumeChannel(state, screen)
             is ShellScreen.PhotosGallery -> {
                 stepList(context.photosCount, screen.selectedIndex, +1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
@@ -586,6 +605,10 @@ object ShellStateMachine {
                 )
             )
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmHour(-1))
+            is ShellScreen.VolumeSetup -> ShellReduceResult(
+                state,
+                ShellEffect.AdjustSystemVolume(screen.selectedChannel, -1)
+            )
             is ShellScreen.SpeedDialManager -> ShellReduceResult(
                 state.copy(screen = ShellScreen.ServiceMenu(selectedIndex = ServiceMenuItem.SPEED_DIAL.ordinal))
             )
@@ -642,6 +665,10 @@ object ShellStateMachine {
             is ShellScreen.ContactsList -> openContactDetail(state, screen.selectedIndex, context)
             is ShellScreen.MessagesList -> openMessageDetail(state, screen.selectedIndex, context)
             is ShellScreen.AlarmSetup -> ShellReduceResult(state, ShellEffect.AdjustAlarmHour(+1))
+            is ShellScreen.VolumeSetup -> ShellReduceResult(
+                state,
+                ShellEffect.AdjustSystemVolume(screen.selectedChannel, +1)
+            )
             is ShellScreen.PhotosGallery -> {
                 stepList(context.photosCount, screen.selectedIndex, +1)?.let { next ->
                     ShellReduceResult(state.copy(screen = screen.copy(selectedIndex = next)))
@@ -704,6 +731,7 @@ object ShellStateMachine {
             )
             is ShellScreen.FlashlightControl -> backToMenuOrHome(state, NokiaMenuItem.FLASHLIGHT, screen.returnToMenu)
             is ShellScreen.AlarmSetup -> backToMenuOrHome(state, NokiaMenuItem.ALARM, screen.returnToMenu)
+            is ShellScreen.VolumeSetup -> backToMenuOrHome(state, NokiaMenuItem.VOLUME, screen.returnToMenu)
             is ShellScreen.CameraCapture -> backToMenuOrHome(state, NokiaMenuItem.CAMERA, screen.returnToMenu)
             is ShellScreen.PhotosGallery -> {
                 if (screen.isFullscreen) {
@@ -808,6 +836,10 @@ object ShellStateMachine {
             ServiceMenuItem.REQUEST_PERMISSIONS -> ShellReduceResult(
                 state = state.copy(screen = updatedMenu),
                 effect = ShellEffect.RequestRuntimePermissions
+            )
+            ServiceMenuItem.REVOKE_PERMISSIONS -> ShellReduceResult(
+                state = state.copy(screen = updatedMenu),
+                effect = ShellEffect.RevokeRuntimePermissions
             )
             ServiceMenuItem.TOGGLE_KIOSK -> ShellReduceResult(
                 state = state.copy(screen = updatedMenu),
@@ -1007,7 +1039,45 @@ object ShellStateMachine {
                 state = state.copy(screen = ShellScreen.PhotosGallery(selectedIndex = 0, isFullscreen = false, returnToMenu = true)),
                 effect = ShellEffect.RefreshData
             )
+            NokiaMenuItem.VOLUME -> ShellReduceResult(
+                state = state.copy(screen = ShellScreen.VolumeSetup(returnToMenu = true))
+            )
         }
+    }
+
+    private fun toggleVolumeChannel(
+        state: ShellNavState,
+        screen: ShellScreen.VolumeSetup
+    ): ShellReduceResult {
+        val nextChannel = if (screen.selectedChannel == VolumeChannel.RING) {
+            VolumeChannel.CALL
+        } else {
+            VolumeChannel.RING
+        }
+        return ShellReduceResult(state.copy(screen = screen.copy(selectedChannel = nextChannel)))
+    }
+
+    private fun selectVolumeChannel(
+        state: ShellNavState,
+        channel: VolumeChannel
+    ): ShellReduceResult {
+        val screen = state.screen as? ShellScreen.VolumeSetup ?: return ShellReduceResult(state)
+        return ShellReduceResult(state.copy(screen = screen.copy(selectedChannel = channel)))
+    }
+
+    private fun adjustVolume(
+        state: ShellNavState,
+        channel: VolumeChannel,
+        delta: Int
+    ): ShellReduceResult {
+        val screen = state.screen as? ShellScreen.VolumeSetup ?: return ShellReduceResult(state)
+        val clampedDelta = delta.coerceIn(-1, 1)
+        val nextState = state.copy(screen = screen.copy(selectedChannel = channel))
+        if (clampedDelta == 0) return ShellReduceResult(nextState)
+        return ShellReduceResult(
+            state = nextState,
+            effect = ShellEffect.AdjustSystemVolume(channel, clampedDelta)
+        )
     }
 
     private fun handleTapContact(

@@ -60,7 +60,7 @@ class ShellStateMachineTest {
     }
 
     @Test
-    fun `menu navigates circularly through all 7 live Nokia sections and distinguishes Red vs Back`() {
+    fun `menu navigates circularly through all 8 live Nokia sections and distinguishes Red vs Back`() {
         val expectedTitles = listOf(
             "Контакты",
             "Вызовы",
@@ -68,7 +68,8 @@ class ShellStateMachineTest {
             "Фонарик",
             "Будильник",
             "Камера",
-            "Фотографии"
+            "Фотографии",
+            "Громкость"
         )
         assertEquals(expectedTitles, NokiaMenuItem.entries.map { it.title })
 
@@ -76,10 +77,59 @@ class ShellStateMachineTest {
         assertEquals(ShellScreen.Menu(0), state.screen)
 
         state = ShellStateMachine.reduce(state, ShellAction.PressUp, testContext).state
-        assertEquals(ShellScreen.Menu(6), state.screen)
+        assertEquals(ShellScreen.Menu(7), state.screen)
 
         state = ShellStateMachine.reduce(state, ShellAction.PressDown, testContext).state
         assertEquals(ShellScreen.Menu(0), state.screen)
+
+        // Open item 8 (Громкость, index 7), switch channel ▲/▼, adjust ◀/▶/ОК/touch, verify Back -> Menu(7)
+        val volumeOpen = ShellStateMachine.reduce(state, ShellAction.PressDigit('8'), testContext)
+        assertEquals(
+            ShellScreen.VolumeSetup(selectedChannel = kz.nokia.shell.system.VolumeChannel.RING, returnToMenu = true),
+            volumeOpen.state.screen
+        )
+        val switchToCall = ShellStateMachine.reduce(volumeOpen.state, ShellAction.PressDown, testContext)
+        assertEquals(
+            ShellScreen.VolumeSetup(selectedChannel = kz.nokia.shell.system.VolumeChannel.CALL, returnToMenu = true),
+            switchToCall.state.screen
+        )
+        assertEquals(
+            ShellEffect.AdjustSystemVolume(kz.nokia.shell.system.VolumeChannel.CALL, -1),
+            ShellStateMachine.reduce(switchToCall.state, ShellAction.PressLeft, testContext).effect
+        )
+        assertEquals(
+            ShellEffect.AdjustSystemVolume(kz.nokia.shell.system.VolumeChannel.CALL, +1),
+            ShellStateMachine.reduce(switchToCall.state, ShellAction.PressRight, testContext).effect
+        )
+        assertEquals(
+            ShellEffect.AdjustSystemVolume(kz.nokia.shell.system.VolumeChannel.CALL, +1),
+            ShellStateMachine.reduce(switchToCall.state, ShellAction.PressOk, testContext).effect
+        )
+        val touchRingMinus = ShellStateMachine.reduce(
+            switchToCall.state,
+            ShellAction.AdjustVolume(kz.nokia.shell.system.VolumeChannel.RING, -1),
+            testContext
+        )
+        assertEquals(
+            ShellScreen.VolumeSetup(selectedChannel = kz.nokia.shell.system.VolumeChannel.RING, returnToMenu = true),
+            touchRingMinus.state.screen
+        )
+        assertEquals(
+            ShellEffect.AdjustSystemVolume(kz.nokia.shell.system.VolumeChannel.RING, -1),
+            touchRingMinus.effect
+        )
+        assertEquals(
+            ShellScreen.Menu(NokiaMenuItem.VOLUME.ordinal),
+            ShellStateMachine.reduce(touchRingMinus.state, ShellAction.PressRightSoft, testContext).state.screen
+        )
+        assertEquals(
+            ShellScreen.Menu(NokiaMenuItem.VOLUME.ordinal),
+            ShellStateMachine.reduce(touchRingMinus.state, ShellAction.PressSystemBack, testContext).state.screen
+        )
+        assertEquals(
+            ShellScreen.Home,
+            ShellStateMachine.reduce(touchRingMinus.state, ShellAction.PressRed, testContext).state.screen
+        )
 
         // Open item 4 (Фонарик, index 3), verify PressRightSoft/PressSystemBack -> Menu while PressRed -> Home
         state = dispatchAll(
@@ -300,9 +350,9 @@ class ShellStateMachineTest {
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), rightPin.state.screen)
         assertEquals(ShellEffect.RefreshAdminStatus, rightPin.effect)
 
-        // Circular navigation across all 10 ServiceMenu items
+        // Circular navigation across all 11 ServiceMenu items
         val upWrapped = ShellStateMachine.reduce(rightPin.state, ShellAction.PressUp, testContext)
-        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 9), upWrapped.state.screen)
+        assertEquals(ShellScreen.ServiceMenu(selectedIndex = 10), upWrapped.state.screen)
         val downWrapped = ShellStateMachine.reduce(upWrapped.state, ShellAction.PressDown, testContext)
         assertEquals(ShellScreen.ServiceMenu(selectedIndex = 0), downWrapped.state.screen)
 
@@ -377,7 +427,7 @@ class ShellStateMachineTest {
             backFromAddContact.state.screen
         )
 
-        // Digit shortcuts 4..8 emit expected host effects
+        // Digit shortcuts 4..9 emit expected host effects
         assertEquals(
             ShellEffect.RequestDialerRole,
             ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('4'), testContext).effect
@@ -391,16 +441,20 @@ class ShellStateMachineTest {
             ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('6'), testContext).effect
         )
         assertEquals(
-            ShellEffect.ToggleKioskMode,
+            ShellEffect.RevokeRuntimePermissions,
             ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('7'), testContext).effect
         )
         assertEquals(
-            ShellEffect.OpenAndroidSettings,
+            ShellEffect.ToggleKioskMode,
             ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('8'), testContext).effect
         )
+        assertEquals(
+            ShellEffect.OpenAndroidSettings,
+            ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('9'), testContext).effect
+        )
 
-        // Item 9 -> AdminPinChange -> short PIN error -> valid 4-digit PIN saves and sets notice
-        val changePinScreen = ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('9'), testContext)
+        // Item 10 ('0' key) -> AdminPinChange -> short PIN error -> valid 4-digit PIN saves and sets notice
+        val changePinScreen = ShellStateMachine.reduce(backFromAddContact.state, ShellAction.PressDigit('0'), testContext)
         assertEquals(ShellScreen.AdminPinChange(), changePinScreen.state.screen)
         val shortPinError = dispatchAll(
             ShellAction.PressDigit('1'),
@@ -427,8 +481,12 @@ class ShellStateMachineTest {
         )
         assertEquals(ShellEffect.SaveAdminPin("1234"), savedPin.effect)
 
-        // Item 10 ('0' key) exits cleanly back to Home
-        val exitHome = ShellStateMachine.reduce(savedPin.state, ShellAction.PressDigit('0'), testContext)
+        // Item 11 (Exit) exits cleanly back to Home
+        val exitHome = ShellStateMachine.reduce(
+            savedPin.state,
+            ShellAction.TapServiceMenuItem(ServiceMenuItem.EXIT.ordinal),
+            testContext
+        )
         assertEquals(ShellScreen.Home, exitHome.state.screen)
     }
 
@@ -496,7 +554,8 @@ class ShellStateMachineTest {
             ShellScreen.Home,
             ShellScreen.Menu(1),
             ShellScreen.Dialer("701"),
-            ShellScreen.ContactsList(0, returnToMenu = false)
+            ShellScreen.ContactsList(0, returnToMenu = false),
+            ShellScreen.VolumeSetup()
         ).forEach { regularScreen ->
             val untouched = ShellStateMachine.reduce(ShellNavState(regularScreen), ShellAction.CloseAdminIfOpen, testContext)
             assertEquals(regularScreen, untouched.state.screen)

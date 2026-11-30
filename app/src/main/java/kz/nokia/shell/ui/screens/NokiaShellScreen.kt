@@ -194,6 +194,24 @@ fun NokiaShellScreen(
                 modifier = Modifier.weight(1f)
             )
 
+            is ShellScreen.VolumeSetup -> VolumeSetupLcdContent(
+                selectedChannel = screen.selectedChannel,
+                volumeState = state.volumeState,
+                onSelectChannel = { channel ->
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.SelectVolumeChannel(channel))
+                },
+                onAdjustVolume = { channel, delta ->
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.AdjustVolume(channel, delta))
+                },
+                onLouderClick = {
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft)
+                },
+                onBackClick = {
+                    dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft)
+                },
+                modifier = Modifier.weight(1f)
+            )
+
             is ShellScreen.UssdResult -> UssdResultLcdContent(
                 screen = screen,
                 onBackClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressRightSoft) },

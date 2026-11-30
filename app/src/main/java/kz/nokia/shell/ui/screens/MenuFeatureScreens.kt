@@ -52,6 +52,9 @@ import kz.nokia.shell.alarm.AlarmConfig
 import kz.nokia.shell.alarm.AlarmTimeCalculator
 import kz.nokia.shell.data.PhotosLoadState
 import kz.nokia.shell.data.SmsLoadState
+import kz.nokia.shell.system.VolumeChannel
+import kz.nokia.shell.system.VolumeState
+import kz.nokia.shell.system.volumeSegmentsFor
 import kz.nokia.shell.ui.theme.NokiaColors
 
 /**
@@ -369,6 +372,200 @@ fun AlarmSetupLcdContent(
             onLeftClick = onToggleClick,
             rightLabel = "Назад",
             onRightClick = onBackClick
+        )
+    }
+}
+
+/**
+ * Экран настройки системной громкости звонка (`STREAM_RING`) и разговора (`STREAM_VOICE_CALL`).
+ */
+@Composable
+fun VolumeSetupLcdContent(
+    selectedChannel: VolumeChannel,
+    volumeState: VolumeState,
+    onSelectChannel: (VolumeChannel) -> Unit,
+    onAdjustVolume: (VolumeChannel, Int) -> Unit,
+    onLouderClick: () -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "ГРОМКОСТЬ",
+                color = NokiaColors.LcdInkSecondary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.8.sp,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                VolumeChannelRow(
+                    title = "Звонок",
+                    valueLabel = if (volumeState.isRingSilent) "ТИХО" else "${volumeState.ringLevel}/${volumeState.ringMax}",
+                    level = if (volumeState.isRingSilent) 0 else volumeState.ringLevel,
+                    max = volumeState.ringMax,
+                    active = selectedChannel == VolumeChannel.RING,
+                    onSelect = { onSelectChannel(VolumeChannel.RING) },
+                    onDecrease = { onAdjustVolume(VolumeChannel.RING, -1) },
+                    onIncrease = { onAdjustVolume(VolumeChannel.RING, +1) }
+                )
+                VolumeChannelRow(
+                    title = "Разговор",
+                    valueLabel = "${volumeState.callLevel}/${volumeState.callMax}",
+                    level = volumeState.callLevel,
+                    max = volumeState.callMax,
+                    active = selectedChannel == VolumeChannel.CALL,
+                    onSelect = { onSelectChannel(VolumeChannel.CALL) },
+                    onDecrease = { onAdjustVolume(VolumeChannel.CALL, -1) },
+                    onIncrease = { onAdjustVolume(VolumeChannel.CALL, +1) }
+                )
+            }
+
+            Text(
+                text = "▲▼ выбор  ◀▶ уровень",
+                color = NokiaColors.LcdInkSecondary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
+        }
+
+        LcdSoftBar(
+            leftLabel = "Громче",
+            onLeftClick = onLouderClick,
+            rightLabel = "Назад",
+            onRightClick = onBackClick
+        )
+    }
+}
+
+@Composable
+private fun VolumeChannelRow(
+    title: String,
+    valueLabel: String,
+    level: Int,
+    max: Int,
+    active: Boolean,
+    onSelect: () -> Unit,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val totalSegments = 7
+    val filledSegments = volumeSegmentsFor(level = level, max = max, totalSegments = totalSegments)
+    val rowBg = if (active) NokiaColors.LcdInkPrimary else Color.Transparent
+    val primaryInk = if (active) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary
+    val secondaryInk = if (active) NokiaColors.LcdBackground.copy(alpha = 0.85f) else NokiaColors.LcdInkSecondary
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(4.dp))
+            .background(rowBg)
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = primaryInk,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            Text(
+                text = valueLabel,
+                color = secondaryInk,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            VolumeStepButton(
+                label = "−",
+                inkColor = primaryInk,
+                onClick = onDecrease
+            )
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (segment in 1..totalSegments) {
+                    val filled = segment <= filledSegments
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(11.dp)
+                            .border(1.dp, primaryInk, RoundedCornerShape(1.dp))
+                            .background(
+                                if (filled) primaryInk else Color.Transparent,
+                                RoundedCornerShape(1.dp)
+                            )
+                    )
+                }
+            }
+            VolumeStepButton(
+                label = "+",
+                inkColor = primaryInk,
+                onClick = onIncrease
+            )
+        }
+    }
+}
+
+@Composable
+private fun VolumeStepButton(
+    label: String,
+    inkColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .width(28.dp)
+            .height(24.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .border(1.dp, inkColor.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = inkColor,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1
         )
     }
 }

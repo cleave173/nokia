@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kz.nokia.shell.system.VolumeChannel
 import kz.nokia.shell.telecom.CallPhase
 import kz.nokia.shell.telecom.ProximityWakeLockController
 import kz.nokia.shell.ui.components.NokiaHardwareFrame
@@ -108,8 +109,16 @@ class CallActivity : ComponentActivity() {
                             if (isIncoming) app.callStateRepository.answer()
                         },
                         onRedHangup = { app.callStateRepository.hangupOrReject() },
-                        onUp = {},
-                        onDown = {},
+                        onUp = {
+                            if (!isIncoming) {
+                                app.volumeController.adjust(VolumeChannel.CALL, +1, showSystemUi = true)
+                            }
+                        },
+                        onDown = {
+                            if (!isIncoming) {
+                                app.volumeController.adjust(VolumeChannel.CALL, -1, showSystemUi = true)
+                            }
+                        },
                         onLeft = {},
                         onRight = {},
                         onOk = {

@@ -3,7 +3,9 @@ package kz.nokia.shell
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioManager
 import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -17,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kz.nokia.shell.kiosk.RevokePermissionsResult
 import kz.nokia.shell.shell.AdminHostAction
 import kz.nokia.shell.shell.ShellAction
 import kz.nokia.shell.shell.ShellViewModel
@@ -57,6 +60,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         hideSystemNavigationBar()
+        volumeControlStream = AudioManager.STREAM_RING
 
         val app = application as NokiaApplication
         val factory = ShellViewModel.Factory(
@@ -70,6 +74,7 @@ class MainActivity : ComponentActivity() {
             speedDialStore = app.speedDialStore,
             ringerModeController = app.ringerModeController,
             flashlightController = app.flashlightController,
+            volumeController = app.volumeController,
             alarmStore = app.alarmStore,
             alarmScheduler = app.alarmScheduler,
             adminPinStore = app.adminPinStore,
@@ -218,6 +223,34 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            AdminHostAction.RevokeRuntimePermissions -> {
+                when (app.kioskController.revokeGrantedRuntimePermissions()) {
+                    RevokePermissionsResult.SCHEDULED_ON_KILL -> {
+                        if (app.kioskController.isDeviceOwner() && !app.kioskController.isAdminPaused) {
+                            app.kioskController.pauseLockTaskForAdmin(this)
+                        }
+                        viewModel.setServiceMenuNotice("Отзыв прав и перезапуск...")
+                        window.decorView.postDelayed(
+                            {
+                                finishAndRemoveTask()
+                                Process.killProcess(Process.myPid())
+                            },
+                            350L
+                        )
+                    }
+
+                    RevokePermissionsResult.NO_GRANTED_PERMISSIONS -> {
+                        viewModel.setServiceMenuNotice("Права уже сняты")
+                        openAppDetailsSettings(app)
+                    }
+
+                    RevokePermissionsResult.OPEN_APP_SETTINGS_FALLBACK -> {
+                        viewModel.setServiceMenuNotice("Отключите права в Настройках")
+                        openAppDetailsSettings(app)
+                    }
+                }
+            }
+
             AdminHostAction.ToggleKioskMode -> {
                 if (!app.kioskController.isDeviceOwner()) {
                     viewModel.setServiceMenuNotice("Device Owner не активен")
@@ -242,6 +275,19 @@ class MainActivity : ComponentActivity() {
                     viewModel.setServiceMenuNotice("Настройки недоступны")
                 }
             }
+        }
+    }
+
+    private fun openAppDetailsSettings(app: NokiaApplication) {
+        if (app.kioskController.isDeviceOwner()) {
+            app.kioskController.pauseLockTaskForAdmin(this)
+        }
+        keepAdminOpenOnNextStop = true
+        try {
+            startActivity(app.kioskController.buildAppDetailsSettingsIntent())
+        } catch (_: ActivityNotFoundException) {
+            keepAdminOpenOnNextStop = false
+            viewModel.setServiceMenuNotice("Настройки недоступны")
         }
     }
 

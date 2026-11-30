@@ -37,6 +37,9 @@ import kz.nokia.shell.system.ClockState
 import kz.nokia.shell.system.FlashlightController
 import kz.nokia.shell.system.NetworkState
 import kz.nokia.shell.system.ShellFeedback
+import kz.nokia.shell.system.VolumeChannel
+import kz.nokia.shell.system.VolumeController
+import kz.nokia.shell.system.VolumeState
 import kz.nokia.shell.telecom.UssdResponse
 
 fun interface CallExecutor {
@@ -73,6 +76,7 @@ private data class HardwareSnapshot(
 
 private data class UtilitySnapshot(
     val alarmConfig: AlarmConfig,
+    val volumeState: VolumeState,
     val kioskStatus: KioskSystemStatus,
     val cameraCaptureTrigger: Int
 )
@@ -88,6 +92,7 @@ class ShellViewModel(
     private val speedDialStore: SpeedDialStore = InMemorySpeedDialStore(),
     private val ringerModeController: RingerModeController = RingerModeController.NoOp,
     private val flashlightController: FlashlightController = FlashlightController.NoOp,
+    private val volumeController: VolumeController = VolumeController.NoOp,
     private val alarmStore: AlarmStore = InMemoryAlarmStore(),
     private val alarmScheduler: AlarmScheduler = AlarmScheduler.NoOp,
     private val adminPinStore: AdminPinStore = InMemoryAdminPinStore(),
@@ -112,6 +117,11 @@ class ShellViewModel(
         viewModelScope.launch {
             ringerModeController.isSilent.drop(1).collect { systemSilent ->
                 navState.update { it.copy(isSilentMode = systemSilent) }
+            }
+        }
+        viewModelScope.launch {
+            volumeController.state.drop(1).collect { volume ->
+                navState.update { it.copy(isSilentMode = volume.isRingSilent) }
             }
         }
     }
@@ -150,11 +160,13 @@ class ShellViewModel(
 
     private val utilitySnapshotFlow = combine(
         alarmStore.config,
+        volumeController.state,
         kioskController.status,
         cameraCaptureTrigger
-    ) { alarm, kioskStatus, captureTrigger ->
+    ) { alarm, volume, kioskStatus, captureTrigger ->
         UtilitySnapshot(
             alarmConfig = alarm,
+            volumeState = volume,
             kioskStatus = kioskStatus,
             cameraCaptureTrigger = captureTrigger
         )
@@ -180,6 +192,7 @@ class ShellViewModel(
             smsState = data.sms,
             photosState = data.photos,
             alarmConfig = util.alarmConfig,
+            volumeState = util.volumeState,
             kioskStatus = util.kioskStatus,
             speedDialAssignments = data.speedDial,
             cameraCaptureTrigger = util.cameraCaptureTrigger
@@ -199,6 +212,7 @@ class ShellViewModel(
             smsState = smsFlow.value,
             photosState = photosFlow.value,
             alarmConfig = alarmStore.config.value,
+            volumeState = volumeController.state.value,
             kioskStatus = kioskController.status.value,
             speedDialAssignments = speedDialStore.assignments.value
         )
@@ -247,7 +261,8 @@ class ShellViewModel(
     }
 
     fun syncSilentFromSystem() {
-        val systemSilent = ringerModeController.isSystemSilent()
+        volumeController.refresh()
+        val systemSilent = ringerModeController.isSystemSilent() || volumeController.state.value.isRingSilent
         navState.update { it.copy(isSilentMode = systemSilent) }
     }
 
@@ -334,6 +349,7 @@ class ShellViewModel(
 
             is ShellEffect.SetSystemSilent -> {
                 ringerModeController.setSilentMode(effect.silent)
+                volumeController.refresh()
             }
 
             is ShellEffect.ToggleOrAssignSpeedDial -> {
@@ -451,6 +467,14 @@ class ShellViewModel(
                 }
             }
 
+            is ShellEffect.AdjustSystemVolume -> {
+                volumeController.adjust(effect.channel, effect.delta, showSystemUi = false)
+                if (effect.channel == VolumeChannel.RING) {
+                    ringerModeController.refresh()
+                    syncSilentFromSystem()
+                }
+            }
+
             ShellEffect.CaptureCameraPhoto -> {
                 cameraCaptureTrigger.update { it + 1 }
             }
@@ -469,6 +493,10 @@ class ShellViewModel(
 
             ShellEffect.RequestRuntimePermissions -> {
                 _adminHostActions.tryEmit(AdminHostAction.RequestRuntimePermissions)
+            }
+
+            ShellEffect.RevokeRuntimePermissions -> {
+                _adminHostActions.tryEmit(AdminHostAction.RevokeRuntimePermissions)
             }
 
             ShellEffect.ToggleKioskMode -> {
@@ -558,6 +586,7 @@ class ShellViewModel(
         private val speedDialStore: SpeedDialStore,
         private val ringerModeController: RingerModeController,
         private val flashlightController: FlashlightController,
+        private val volumeController: VolumeController,
         private val alarmStore: AlarmStore,
         private val alarmScheduler: AlarmScheduler,
         private val adminPinStore: AdminPinStore,
@@ -582,6 +611,7 @@ class ShellViewModel(
                 speedDialStore = speedDialStore,
                 ringerModeController = ringerModeController,
                 flashlightController = flashlightController,
+                volumeController = volumeController,
                 alarmStore = alarmStore,
                 alarmScheduler = alarmScheduler,
                 adminPinStore = adminPinStore,
