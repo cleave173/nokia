@@ -2,8 +2,11 @@ package kz.nokia.shell.telecom
 
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallStateModelsTest {
@@ -88,5 +91,80 @@ class CallStateModelsTest {
                 CallAudioState.ROUTE_EARPIECE or CallAudioState.ROUTE_SPEAKER
             )
         )
+    }
+
+    @Test
+    fun `evaluates proximity wake lock retention for dialing and active ear calls only`() {
+        val base = ActiveCallState(
+            callId = "call-1",
+            rawNumber = "+77012345678",
+            displayName = "Мама",
+            phase = CallPhase.Dialing,
+            isSpeakerOn = false
+        )
+
+        assertTrue(shouldHoldProximityWakeLock(base))
+        assertTrue(shouldHoldProximityWakeLock(base.copy(phase = CallPhase.Active)))
+        assertFalse(shouldHoldProximityWakeLock(base.copy(phase = CallPhase.Dialing, isSpeakerOn = true)))
+        assertFalse(shouldHoldProximityWakeLock(base.copy(phase = CallPhase.Active, isSpeakerOn = true)))
+        assertFalse(shouldHoldProximityWakeLock(base.copy(phase = CallPhase.Incoming)))
+        assertFalse(shouldHoldProximityWakeLock(base.copy(phase = CallPhase.Holding)))
+        assertFalse(shouldHoldProximityWakeLock(base.copy(phase = CallPhase.Disconnected)))
+        assertFalse(shouldHoldProximityWakeLock(null))
+    }
+
+    @Test
+    fun `selects CallEndpoint priority and preserves desiredSpeakerOn optimistically`() {
+        assertEquals(
+            CallEndpoint.TYPE_SPEAKER,
+            CallAudioRouteSelector.selectTargetEndpointType(
+                speakerOn = true,
+                availableEndpointTypes = listOf(CallEndpoint.TYPE_EARPIECE, CallEndpoint.TYPE_SPEAKER)
+            )
+        )
+        assertNull(
+            CallAudioRouteSelector.selectTargetEndpointType(
+                speakerOn = true,
+                availableEndpointTypes = listOf(CallEndpoint.TYPE_EARPIECE)
+            )
+        )
+        assertEquals(
+            CallEndpoint.TYPE_BLUETOOTH,
+            CallAudioRouteSelector.selectTargetEndpointType(
+                speakerOn = false,
+                availableEndpointTypes = listOf(
+                    CallEndpoint.TYPE_EARPIECE,
+                    CallEndpoint.TYPE_WIRED_HEADSET,
+                    CallEndpoint.TYPE_BLUETOOTH,
+                    CallEndpoint.TYPE_SPEAKER
+                )
+            )
+        )
+        assertEquals(
+            CallEndpoint.TYPE_WIRED_HEADSET,
+            CallAudioRouteSelector.selectTargetEndpointType(
+                speakerOn = false,
+                availableEndpointTypes = listOf(
+                    CallEndpoint.TYPE_EARPIECE,
+                    CallEndpoint.TYPE_WIRED_HEADSET,
+                    CallEndpoint.TYPE_SPEAKER
+                )
+            )
+        )
+        assertEquals(
+            CallEndpoint.TYPE_EARPIECE,
+            CallAudioRouteSelector.selectTargetEndpointType(
+                speakerOn = false,
+                availableEndpointTypes = listOf(
+                    CallEndpoint.TYPE_EARPIECE,
+                    CallEndpoint.TYPE_SPEAKER
+                )
+            )
+        )
+
+        assertTrue(CallAudioRouteSelector.resolveEffectiveSpeakerOn(desiredSpeakerOn = true, actualSpeakerOn = false))
+        assertFalse(CallAudioRouteSelector.resolveEffectiveSpeakerOn(desiredSpeakerOn = false, actualSpeakerOn = true))
+        assertTrue(CallAudioRouteSelector.resolveEffectiveSpeakerOn(desiredSpeakerOn = null, actualSpeakerOn = true))
+        assertFalse(CallAudioRouteSelector.resolveEffectiveSpeakerOn(desiredSpeakerOn = null, actualSpeakerOn = false))
     }
 }

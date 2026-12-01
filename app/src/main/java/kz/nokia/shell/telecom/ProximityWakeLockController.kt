@@ -12,12 +12,17 @@ class ProximityWakeLockController(context: Context) {
     private val powerManager = context.applicationContext.getSystemService(PowerManager::class.java)
     private var wakeLock: PowerManager.WakeLock? = null
 
-    fun updateForCall(call: ActiveCallState?) {
-        val shouldHold = call != null &&
-            (call.phase == CallPhase.Dialing || call.phase == CallPhase.Active) &&
-            !call.isSpeakerOn
+    fun isWakeLockSupported(): Boolean {
+        val pm = powerManager ?: return false
+        return try {
+            pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
 
-        if (shouldHold) {
+    fun updateForCall(call: ActiveCallState?) {
+        if (shouldHoldProximityWakeLock(call)) {
             acquire()
         } else {
             release()

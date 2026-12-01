@@ -23,6 +23,7 @@ import kz.nokia.shell.telecom.AndroidPhoneAccountResolver
 import kz.nokia.shell.telecom.CallNotificationHelper
 import kz.nokia.shell.telecom.CallStateRepository
 import kz.nokia.shell.telecom.PhoneCallController
+import kz.nokia.shell.telecom.ProximityWakeLockController
 
 /**
  * Контейнер системных мониторов, репозиториев и контроллеров звонков уровня приложения.
@@ -73,6 +74,8 @@ class NokiaApplication : Application() {
         private set
     lateinit var phoneCallController: PhoneCallController
         private set
+    lateinit var proximityController: ProximityWakeLockController
+        private set
 
     private var activeMonitorClients = 0
 
@@ -107,6 +110,7 @@ class NokiaApplication : Application() {
         }
         phoneAccountResolver = AndroidPhoneAccountResolver(this)
         phoneCallController = PhoneCallController(this, telephonyMonitor, phoneAccountResolver)
+        proximityController = ProximityWakeLockController(this)
     }
 
     @Synchronized
@@ -138,6 +142,7 @@ class NokiaApplication : Application() {
     }
 
     override fun onTerminate() {
+        proximityController.release()
         flashlightController.release()
         shellFeedback.release()
         super.onTerminate()

@@ -1,6 +1,8 @@
 package kz.nokia.shell.ui.screens
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,24 +63,21 @@ fun IncomingCallLcdContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = "Входящий вызов",
                 color = NokiaColors.LcdInkPrimary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 18.sp,
+                fontSize = 23.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = (-0.3).sp,
+                letterSpacing = (-0.4).sp,
                 maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = NokiaColors.LcdInkPrimary.copy(alpha = 0.25f)
             )
 
             Box(
@@ -122,7 +122,8 @@ fun IncomingCallLcdContent(
             leftLabel = "Ответить",
             onLeftClick = onAnswerClick,
             rightLabel = "Отклонить",
-            onRightClick = onRejectClick
+            onRightClick = onRejectClick,
+            labelFontSizeSp = 17
         )
     }
 }
@@ -157,10 +158,15 @@ fun ActiveCallLcdContent(
 
     val statusText = when (call.phase) {
         CallPhase.Dialing -> "ВЫЗОВ..."
-        CallPhase.Active -> "РАЗГОВОР  ${formatCallDuration(elapsedSeconds)}"
+        CallPhase.Active -> "РАЗГОВОР ${formatCallDuration(elapsedSeconds)}"
         CallPhase.Holding -> "УДЕРЖАНИЕ"
         CallPhase.Incoming -> "ВХОДЯЩИЙ"
         CallPhase.Disconnected -> "СБРОС"
+    }
+    val statusFontSp = when {
+        call.phase == CallPhase.Dialing -> 22
+        statusText.length > 11 -> 19
+        else -> 21
     }
 
     val nameFontSp = calculateCallerNameFontSizeSp(call.displayName)
@@ -171,24 +177,21 @@ fun ActiveCallLcdContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = statusText,
-                color = NokiaColors.LcdInkSecondary,
+                color = NokiaColors.LcdInkPrimary,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 14.sp,
+                fontSize = statusFontSp.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = 0.6.sp,
+                letterSpacing = 0.2.sp,
                 maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = NokiaColors.LcdInkPrimary.copy(alpha = 0.25f)
             )
 
             Box(
@@ -207,7 +210,7 @@ fun ActiveCallLcdContent(
                         fontFamily = FontFamily.Monospace,
                         fontSize = nameFontSp.sp,
                         fontWeight = FontWeight.Black,
-                        lineHeight = (nameFontSp * 1.16f).sp,
+                        lineHeight = (nameFontSp * 1.14f).sp,
                         textAlign = TextAlign.Center,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
@@ -225,14 +228,30 @@ fun ActiveCallLcdContent(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (call.isSpeakerOn || call.dtmfDigits.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(5.dp))
-                        val tags = buildList {
-                            if (call.isSpeakerOn) add("[ГРОМКАЯ]")
-                            if (call.dtmfDigits.isNotEmpty()) add("DTMF: ${call.dtmfDigits}")
-                        }.joinToString(" ")
+                    if (call.isSpeakerOn) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(NokiaColors.LcdInkPrimary)
+                                .clickable(onClick = onToggleSpeakerClick)
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "ГРОМКАЯ ВКЛ",
+                                color = NokiaColors.LcdBackground,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    if (call.dtmfDigits.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = tags,
+                            text = "DTMF: ${call.dtmfDigits}",
                             color = NokiaColors.LcdInkPrimary,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
@@ -249,7 +268,10 @@ fun ActiveCallLcdContent(
             leftLabel = if (call.isSpeakerOn) "Обычная" else "Громкая",
             onLeftClick = onToggleSpeakerClick,
             rightLabel = "Сброс",
-            onRightClick = onHangupClick
+            onRightClick = onHangupClick,
+            leftLabelFontSizeSp = 18,
+            rightLabelFontSizeSp = 17,
+            leftHighlighted = call.isSpeakerOn
         )
     }
 }

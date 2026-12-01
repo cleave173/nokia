@@ -6,16 +6,20 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.OutcomeReceiver
 import android.os.Parcelable
 import android.os.PowerManager
 import android.os.SystemClock
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.InCallService
 import android.telecom.PhoneAccountHandle
 import android.telecom.PhoneAccountSuggestion
 import android.telecom.VideoProfile
 import android.util.Log
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,11 +42,21 @@ class NokiaInCallService : InCallService(), CallControlPort {
         val call: Call,
         var connectedElapsedMs: Long? = null,
         var phoneAccountSelectedOnce: Boolean = false,
-        var disconnectedLocally: Boolean = false
+        var disconnectedLocally: Boolean = false,
+        var disconnectLogged: Boolean = false
     )
 
     private val trackedCalls = linkedMapOf<Call, TrackedCall>()
     private var primaryCall: Call? = null
+
+    @Volatile
+    private var desiredSpeakerOn: Boolean? = null
+    private var availableCallEndpoints: List<CallEndpoint> = emptyList()
+    private var currentCallEndpoint: CallEndpoint? = null
+    private var currentMuted: Boolean = false
+    private var speakerApplyInFlight: Boolean = false
+    private var lastObservedPrimaryPhase: CallPhase? = null
+    private var speakerReapplyCountForPhase: Int = 0
 
     private val stopDtmfRunnable = Runnable {
         try {
@@ -80,7 +94,9 @@ class NokiaInCallService : InCallService(), CallControlPort {
         }
         trackedCalls.clear()
         primaryCall = null
+        resetAudioRoutingState()
         val app = application as NokiaApplication
+        app.proximityController.release()
         app.volumeController.stopIncomingCallVibration()
         app.callNotificationHelper.cancelCallNotification()
         app.callStateRepository.detachControlPort(this)
@@ -121,6 +137,7 @@ class NokiaInCallService : InCallService(), CallControlPort {
         super.onCallRemoved(call)
         call.unregisterCallback(callCallback)
         val removed = trackedCalls.remove(call)
+        logDisconnectCauseIfPresent("onCallRemoved", call, removed)
         Log.i(TELECOM_LOG_TAG, "onCallRemoved: remaining=${trackedCalls.size}")
 
         val app = application as NokiaApplication
@@ -136,6 +153,8 @@ class NokiaInCallService : InCallService(), CallControlPort {
         }
 
         primaryCall = null
+        resetAudioRoutingState()
+        app.proximityController.release()
         app.callNotificationHelper.cancelCallNotification()
         if (removed != null) {
             app.callStateRepository.clearIfMatches(removed.callId)
@@ -149,12 +168,40 @@ class NokiaInCallService : InCallService(), CallControlPort {
     override fun onCallAudioStateChanged(audioState: CallAudioState?) {
         super.onCallAudioStateChanged(audioState)
         if (audioState == null) return
+        currentMuted = audioState.isMuted
+        val actualSpeaker = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            currentCallEndpoint != null
+        ) {
+            isEndpointSpeaker(currentCallEndpoint)
+        } else {
+            audioState.route == CallAudioState.ROUTE_SPEAKER
+        }
+        handleSystemAudioStateUpdated(actualSpeaker = actualSpeaker, isMuted = currentMuted)
+    }
+
+    override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) {
+        super.onAvailableCallEndpointsChanged(availableEndpoints)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        availableCallEndpoints = availableEndpoints
+        maybeReapplyDesiredSpeakerOnEvent()
+    }
+
+    override fun onCallEndpointChanged(callEndpoint: CallEndpoint) {
+        super.onCallEndpointChanged(callEndpoint)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        currentCallEndpoint = callEndpoint
+        val actualSpeaker = isEndpointSpeaker(callEndpoint)
+        handleSystemAudioStateUpdated(actualSpeaker = actualSpeaker, isMuted = currentMuted)
+        maybeReapplyDesiredSpeakerOnEvent()
+    }
+
+    override fun onMuteStateChanged(isMuted: Boolean) {
+        super.onMuteStateChanged(isMuted)
+        currentMuted = isMuted
         val app = application as NokiaApplication
-        val isSpeaker = audioState.route == CallAudioState.ROUTE_SPEAKER
-        app.callStateRepository.updateAudioState(
-            isSpeakerOn = isSpeaker,
-            isMuted = audioState.isMuted
-        )
+        val currentSpeaker = app.callStateRepository.activeCall.value?.isSpeakerOn ?: isActualSpeakerOn()
+        app.callStateRepository.updateAudioState(isSpeakerOn = currentSpeaker, isMuted = isMuted)
     }
 
     override fun answerCall() {
@@ -180,19 +227,16 @@ class NokiaInCallService : InCallService(), CallControlPort {
         }
     }
 
-    @Suppress("DEPRECATION")
     override fun setSpeakerEnabled(enabled: Boolean) {
-        try {
-            val targetRoute = if (enabled) {
-                CallAudioState.ROUTE_SPEAKER
-            } else {
-                val supportedMask = callAudioState?.supportedRouteMask ?: 0
-                CallAudioRouteSelector.selectNonSpeakerRoute(supportedMask)
-            }
-            setAudioRoute(targetRoute)
-        } catch (_: RuntimeException) {
-            // Safe fallback if audio route unavailable.
-        }
+        desiredSpeakerOn = enabled
+        speakerReapplyCountForPhase = 0
+        val app = application as NokiaApplication
+        app.callStateRepository.updateAudioState(
+            isSpeakerOn = enabled,
+            isMuted = currentMuted
+        )
+        app.proximityController.updateForCall(app.callStateRepository.activeCall.value)
+        applyDesiredSpeakerRoute(enabled)
     }
 
     override fun setCallMuted(muted: Boolean) {
@@ -218,6 +262,9 @@ class NokiaInCallService : InCallService(), CallControlPort {
     private fun handleCallUpdated(call: Call, telecomState: Int) {
         val tracked = trackedCalls[call] ?: return
         Log.i(TELECOM_LOG_TAG, "handleCallUpdated: telecomState=$telecomState")
+        if (telecomState == Call.STATE_DISCONNECTED) {
+            logDisconnectCauseIfPresent("onStateChanged", call, tracked)
+        }
         if (!maybeSelectPhoneAccount(call, tracked, telecomState)) {
             val remainingPrimary = selectPrimaryCall()
             primaryCall = remainingPrimary
@@ -225,6 +272,8 @@ class NokiaInCallService : InCallService(), CallControlPort {
                 syncPrimaryCallToRepository()
             } else {
                 val app = application as NokiaApplication
+                resetAudioRoutingState()
+                app.proximityController.release()
                 app.callNotificationHelper.cancelCallNotification()
                 app.callStateRepository.clearIfMatches(tracked.callId)
             }
@@ -350,10 +399,17 @@ class NokiaInCallService : InCallService(), CallControlPort {
                 primaryCall = fallback
                 syncPrimaryCallToRepository()
             } else {
+                resetAudioRoutingState()
+                app.proximityController.release()
                 app.callNotificationHelper.cancelCallNotification()
                 app.callStateRepository.clearIfMatches(tracked.callId)
             }
             return
+        }
+
+        if (lastObservedPrimaryPhase != phase) {
+            lastObservedPrimaryPhase = phase
+            speakerReapplyCountForPhase = 0
         }
 
         tracked.connectedElapsedMs = resolveConnectedElapsedMs(
@@ -373,6 +429,19 @@ class NokiaInCallService : InCallService(), CallControlPort {
             phase = phase,
             connectedAtElapsedMs = tracked.connectedElapsedMs
         )
+
+        if (desiredSpeakerOn != null && (phase == CallPhase.Dialing || phase == CallPhase.Active)) {
+            val effectiveSpeaker = resolveSpeakerForUi(
+                actualSpeaker = isActualSpeakerOn(),
+                phase = phase
+            )
+            app.callStateRepository.updateAudioState(
+                isSpeakerOn = effectiveSpeaker,
+                isMuted = currentMuted
+            )
+            maybeReapplyDesiredSpeakerOnEvent()
+        }
+        app.proximityController.updateForCall(app.callStateRepository.activeCall.value)
 
         if (phase == CallPhase.Incoming) {
             app.volumeController.startIncomingCallVibration()
@@ -404,6 +473,144 @@ class NokiaInCallService : InCallService(), CallControlPort {
                 }
             }
         }
+    }
+
+    private fun handleSystemAudioStateUpdated(actualSpeaker: Boolean, isMuted: Boolean) {
+        val app = application as NokiaApplication
+        val phase = app.callStateRepository.activeCall.value?.phase
+        if (desiredSpeakerOn == actualSpeaker) {
+            speakerApplyInFlight = false
+        }
+        val effectiveSpeaker = resolveSpeakerForUi(actualSpeaker = actualSpeaker, phase = phase)
+        app.callStateRepository.updateAudioState(
+            isSpeakerOn = effectiveSpeaker,
+            isMuted = isMuted
+        )
+        app.proximityController.updateForCall(app.callStateRepository.activeCall.value)
+    }
+
+    private fun resolveSpeakerForUi(actualSpeaker: Boolean, phase: CallPhase?): Boolean {
+        if (phase != CallPhase.Dialing && phase != CallPhase.Active) {
+            return actualSpeaker
+        }
+        val desired = desiredSpeakerOn ?: return actualSpeaker
+        if (desired == actualSpeaker) {
+            return actualSpeaker
+        }
+        if (speakerApplyInFlight) {
+            return desired
+        }
+        if (desired && speakerReapplyCountForPhase < MAX_SPEAKER_REAPPLY_PER_PHASE) {
+            return true
+        }
+        desiredSpeakerOn = actualSpeaker
+        return actualSpeaker
+    }
+
+    private fun maybeReapplyDesiredSpeakerOnEvent() {
+        if (desiredSpeakerOn != true || speakerApplyInFlight) return
+        val phase = (application as NokiaApplication).callStateRepository.activeCall.value?.phase
+        if (phase != CallPhase.Active && phase != CallPhase.Dialing) return
+        if (!isActualSpeakerOn() && speakerReapplyCountForPhase < MAX_SPEAKER_REAPPLY_PER_PHASE) {
+            speakerReapplyCountForPhase++
+            applyDesiredSpeakerRoute(true)
+        }
+    }
+
+    private fun applyDesiredSpeakerRoute(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val targetEndpoint = CallAudioRouteSelector.selectTargetCallEndpoint(
+                speakerOn = enabled,
+                availableEndpoints = availableCallEndpoints
+            )
+            if (targetEndpoint != null) {
+                requestModernEndpointChange(targetEndpoint, enabled)
+                return
+            }
+        }
+        setSpeakerRouteLegacy(enabled)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun requestModernEndpointChange(targetEndpoint: CallEndpoint, enabled: Boolean) {
+        if (currentCallEndpoint?.endpointType == targetEndpoint.endpointType) {
+            speakerApplyInFlight = false
+            return
+        }
+        speakerApplyInFlight = true
+        try {
+            requestCallEndpointChange(
+                targetEndpoint,
+                mainExecutor,
+                object : OutcomeReceiver<Void, CallEndpointException> {
+                    override fun onResult(result: Void?) {
+                        speakerApplyInFlight = false
+                    }
+
+                    override fun onError(error: CallEndpointException) {
+                        speakerApplyInFlight = false
+                        Log.w(TELECOM_LOG_TAG, "requestCallEndpointChange failed: ${error.message}")
+                    }
+                }
+            )
+        } catch (_: RuntimeException) {
+            speakerApplyInFlight = false
+            setSpeakerRouteLegacy(enabled)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun setSpeakerRouteLegacy(enabled: Boolean) {
+        try {
+            val targetRoute = if (enabled) {
+                CallAudioState.ROUTE_SPEAKER
+            } else {
+                val supportedMask = callAudioState?.supportedRouteMask ?: 0
+                CallAudioRouteSelector.selectNonSpeakerRoute(supportedMask)
+            }
+            setAudioRoute(targetRoute)
+        } catch (_: RuntimeException) {
+            // Safe fallback if audio route unavailable.
+        }
+    }
+
+    private fun isActualSpeakerOn(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && currentCallEndpoint != null) {
+            return isEndpointSpeaker(currentCallEndpoint)
+        }
+        @Suppress("DEPRECATION")
+        return callAudioState?.route == CallAudioState.ROUTE_SPEAKER
+    }
+
+    private fun isEndpointSpeaker(endpoint: CallEndpoint?): Boolean {
+        if (endpoint == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return false
+        }
+        return endpoint.endpointType == CallEndpoint.TYPE_SPEAKER
+    }
+
+    private fun resetAudioRoutingState() {
+        desiredSpeakerOn = null
+        availableCallEndpoints = emptyList()
+        currentCallEndpoint = null
+        currentMuted = false
+        speakerApplyInFlight = false
+        lastObservedPrimaryPhase = null
+        speakerReapplyCountForPhase = 0
+    }
+
+    private fun logDisconnectCauseIfPresent(origin: String, call: Call, tracked: TrackedCall?) {
+        if (tracked?.disconnectLogged == true) return
+        val cause = try {
+            call.details?.disconnectCause
+        } catch (_: RuntimeException) {
+            null
+        } ?: return
+        tracked?.disconnectLogged = true
+        Log.i(
+            TELECOM_LOG_TAG,
+            "$origin disconnectCause: code=${cause.code}, label=${cause.label}, reason=${cause.reason}"
+        )
     }
 
     private fun hasAnyIncomingCall(): Boolean = trackedCalls.values.any { entry ->
@@ -490,5 +697,6 @@ class NokiaInCallService : InCallService(), CallControlPort {
 
     private companion object {
         const val DTMF_TONE_DURATION_MS = 180L
+        const val MAX_SPEAKER_REAPPLY_PER_PHASE = 2
     }
 }

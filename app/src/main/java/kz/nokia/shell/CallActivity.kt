@@ -1,22 +1,35 @@
 package kz.nokia.shell
 
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kz.nokia.shell.system.VolumeChannel
 import kz.nokia.shell.telecom.CallPhase
-import kz.nokia.shell.telecom.ProximityWakeLockController
 import kz.nokia.shell.ui.components.NokiaHardwareFrame
 import kz.nokia.shell.ui.configureLockScreenWindow
 import kz.nokia.shell.ui.hideSystemBars
@@ -29,7 +42,6 @@ import kz.nokia.shell.ui.theme.NokiaShellTheme
  */
 class CallActivity : ComponentActivity() {
 
-    private lateinit var proximityController: ProximityWakeLockController
     private var cancelCallNotificationRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,9 +54,9 @@ class CallActivity : ComponentActivity() {
         configureLockScreenWindow()
         hideSystemBars()
         volumeControlStream = AudioManager.STREAM_VOICE_CALL
-        proximityController = ProximityWakeLockController(this)
 
         val app = application as NokiaApplication
+        updateKeepScreenOnFlag(shouldKeepScreenOn(app.callStateRepository.activeCall.value))
         val cancelNotificationTask = Runnable {
             app.callNotificationHelper.cancelCallNotification()
         }.also { cancelCallNotificationRunnable = it }
@@ -55,7 +67,6 @@ class CallActivity : ComponentActivity() {
                     Lifecycle.Event.ON_START -> {
                         isForeground = true
                         app.retainMonitors()
-                        proximityController.updateForCall(app.callStateRepository.activeCall.value)
                     }
                     Lifecycle.Event.ON_RESUME -> {
                         isForeground = true
@@ -66,7 +77,6 @@ class CallActivity : ComponentActivity() {
                     Lifecycle.Event.ON_STOP -> {
                         isForeground = false
                         window.decorView.removeCallbacks(cancelNotificationTask)
-                        proximityController.release()
                         app.releaseMonitors()
                     }
                     else -> Unit
@@ -81,16 +91,60 @@ class CallActivity : ComponentActivity() {
                 val network by app.telephonyMonitor.state.collectAsStateWithLifecycle()
                 val isFlashlightOn by app.flashlightController.isOn.collectAsStateWithLifecycle()
                 val isSilent by app.ringerModeController.isSilent.collectAsStateWithLifecycle()
+                val wakeLockSupported = remember { app.proximityController.isWakeLockSupported() }
+                var isNearEarFallback by remember { mutableStateOf(false) }
 
                 BackHandler(enabled = true) {
                     // Prevent accidental back dismissal during incoming or active calls.
                 }
 
-                LaunchedEffect(activeCall) {
-                    proximityController.updateForCall(activeCall)
+                LaunchedEffect(activeCall?.phase, activeCall?.isSpeakerOn) {
+                    updateKeepScreenOnFlag(shouldKeepScreenOn(activeCall))
                     if (activeCall == null || activeCall?.phase == CallPhase.Disconnected) {
                         app.callNotificationHelper.cancelCallNotification()
                         finish()
+                    }
+                }
+
+                val needFallbackProximity = !wakeLockSupported &&
+                    activeCall != null &&
+                    (activeCall?.phase == CallPhase.Dialing || activeCall?.phase == CallPhase.Active) &&
+                    activeCall?.isSpeakerOn == false
+
+                DisposableEffect(needFallbackProximity) {
+                    if (!needFallbackProximity) {
+                        isNearEarFallback = false
+                        onDispose {}
+                    } else {
+                        val sensorManager = getSystemService(SensorManager::class.java)
+                        val proximitySensor = sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)
+                        if (sensorManager == null || proximitySensor == null) {
+                            isNearEarFallback = false
+                            onDispose {}
+                        } else {
+                            val threshold = if (proximitySensor.maximumRange > 0f) {
+                                proximitySensor.maximumRange.coerceAtMost(5f)
+                            } else {
+                                5f
+                            }
+                            val listener = object : SensorEventListener {
+                                override fun onSensorChanged(event: SensorEvent) {
+                                    val distance = event.values.firstOrNull() ?: return
+                                    isNearEarFallback = distance < threshold
+                                }
+
+                                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+                            }
+                            sensorManager.registerListener(
+                                listener,
+                                proximitySensor,
+                                SensorManager.SENSOR_DELAY_NORMAL
+                            )
+                            onDispose {
+                                sensorManager.unregisterListener(listener)
+                                isNearEarFallback = false
+                            }
+                        }
                     }
                 }
 
@@ -104,74 +158,105 @@ class CallActivity : ComponentActivity() {
                         )
                     }
 
-                    NokiaHardwareFrame(
-                        network = network,
-                        battery = battery,
-                        isSilentMode = isSilent,
-                        isFlashlightOn = isFlashlightOn,
-                        onLeftSoft = {
-                            if (isIncoming) app.callStateRepository.answer()
-                            else app.callStateRepository.toggleSpeaker()
-                        },
-                        onRightSoft = { app.callStateRepository.hangupOrReject() },
-                        onLongRightSoft = { app.callStateRepository.hangupOrReject() },
-                        onGreenCall = {
-                            if (isIncoming) app.callStateRepository.answer()
-                        },
-                        onRedHangup = { app.callStateRepository.hangupOrReject() },
-                        onUp = {
-                            if (!isIncoming) {
-                                app.volumeController.adjust(VolumeChannel.CALL, +1, showSystemUi = true)
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        NokiaHardwareFrame(
+                            network = network,
+                            battery = battery,
+                            isSilentMode = isSilent,
+                            isFlashlightOn = isFlashlightOn,
+                            onLeftSoft = {
+                                if (isIncoming) app.callStateRepository.answer()
+                                else app.callStateRepository.toggleSpeaker()
+                            },
+                            onRightSoft = { app.callStateRepository.hangupOrReject() },
+                            onLongRightSoft = { app.callStateRepository.hangupOrReject() },
+                            onGreenCall = {
+                                if (isIncoming) app.callStateRepository.answer()
+                            },
+                            onRedHangup = { app.callStateRepository.hangupOrReject() },
+                            onUp = {
+                                if (!isIncoming) {
+                                    app.volumeController.adjust(VolumeChannel.CALL, +1, showSystemUi = true)
+                                }
+                            },
+                            onDown = {
+                                if (!isIncoming) {
+                                    app.volumeController.adjust(VolumeChannel.CALL, -1, showSystemUi = true)
+                                }
+                            },
+                            onLeft = {},
+                            onRight = {},
+                            onOk = {
+                                if (isIncoming) app.callStateRepository.answer()
+                                else app.callStateRepository.toggleSpeaker()
+                            },
+                            onDigitClick = { ch ->
+                                if (!isIncoming) app.callStateRepository.sendDtmf(ch)
+                            },
+                            onDigitLongClick = {},
+                            onTouchDown = onTouchDown
+                        ) {
+                            if (isIncoming) {
+                                IncomingCallLcdContent(
+                                    callerName = call.displayName,
+                                    phoneNumber = call.rawNumber,
+                                    onAnswerClick = {
+                                        onTouchDown(null)
+                                        app.callStateRepository.answer()
+                                    },
+                                    onRejectClick = {
+                                        onTouchDown(null)
+                                        app.callStateRepository.hangupOrReject()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                ActiveCallLcdContent(
+                                    call = call,
+                                    onToggleSpeakerClick = {
+                                        onTouchDown(null)
+                                        app.callStateRepository.toggleSpeaker()
+                                    },
+                                    onHangupClick = {
+                                        onTouchDown(null)
+                                        app.callStateRepository.hangupOrReject()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
-                        },
-                        onDown = {
-                            if (!isIncoming) {
-                                app.volumeController.adjust(VolumeChannel.CALL, -1, showSystemUi = true)
-                            }
-                        },
-                        onLeft = {},
-                        onRight = {},
-                        onOk = {
-                            if (isIncoming) app.callStateRepository.answer()
-                            else app.callStateRepository.toggleSpeaker()
-                        },
-                        onDigitClick = { ch ->
-                            if (!isIncoming) app.callStateRepository.sendDtmf(ch)
-                        },
-                        onDigitLongClick = {},
-                        onTouchDown = onTouchDown
-                    ) {
-                        if (isIncoming) {
-                            IncomingCallLcdContent(
-                                callerName = call.displayName,
-                                phoneNumber = call.rawNumber,
-                                onAnswerClick = {
-                                    onTouchDown(null)
-                                    app.callStateRepository.answer()
-                                },
-                                onRejectClick = {
-                                    onTouchDown(null)
-                                    app.callStateRepository.hangupOrReject()
-                                },
-                                modifier = Modifier.weight(1f)
-                            )
-                        } else {
-                            ActiveCallLcdContent(
-                                call = call,
-                                onToggleSpeakerClick = {
-                                    onTouchDown(null)
-                                    app.callStateRepository.toggleSpeaker()
-                                },
-                                onHangupClick = {
-                                    onTouchDown(null)
-                                    app.callStateRepository.hangupOrReject()
-                                },
-                                modifier = Modifier.weight(1f)
+                        }
+
+                        if (needFallbackProximity && isNearEarFallback) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(ComposeColor.Black)
+                                    .pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    }
                             )
                         }
                     }
                 }
             }
+        }
+    }
+
+    private fun shouldKeepScreenOn(call: kz.nokia.shell.telecom.ActiveCallState?): Boolean {
+        if (call == null) return false
+        return call.phase == CallPhase.Incoming || call.isSpeakerOn
+    }
+
+    private fun updateKeepScreenOnFlag(keepOn: Boolean) {
+        if (keepOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
@@ -185,7 +270,6 @@ class CallActivity : ComponentActivity() {
     override fun onDestroy() {
         isForeground = false
         cancelCallNotificationRunnable?.let { window.decorView.removeCallbacks(it) }
-        proximityController.release()
         super.onDestroy()
     }
 
