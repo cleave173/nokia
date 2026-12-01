@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import android.telephony.ServiceState
 import android.telephony.SignalStrength
+import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
@@ -18,11 +19,10 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kz.nokia.shell.phone.KazakhstanPhoneUtils
 
 /**
- * Безопасно читает имя оператора РК и уровень сигнала активной SIM через `TelephonyManager`
- * и `SubscriptionManager` с поддержкой Dual SIM и защитой от отсутствующих разрешений.
+ * Безопасно читает имя оператора РК и уровень сигнала одной или двух активных SIM
+ * через `TelephonyManager` и `SubscriptionManager` с защитой от отсутствующих разрешений.
  */
 class AndroidTelephonyMonitor(context: Context) {
 
@@ -33,18 +33,21 @@ class AndroidTelephonyMonitor(context: Context) {
     private val _state = MutableStateFlow(NetworkState())
     val state: StateFlow<NetworkState> = _state.asStateFlow()
 
+    private class ObservedSimBinding(
+        val subscriptionId: Int,
+        val telephony: TelephonyManager,
+        var callback: Any? = null,
+        var legacyListener: Any? = null,
+        @Volatile var latestSignalLevel: Int = 0,
+        @Volatile var latestServiceState: Int? = null
+    )
+
+    private val bindingsLock = Any()
+    private val observedBindings = linkedMapOf<Int, ObservedSimBinding>()
+
+    @Volatile
     private var registered = false
     private var subsListenerRegistered = false
-    private var observedSubscriptionId: Int? = null
-    private var observedTelephony: TelephonyManager? = null
-    private var telephonyCallback: Any? = null
-    private var legacyListener: Any? = null
-
-    @Volatile
-    private var latestSignalLevel: Int = 0
-
-    @Volatile
-    private var latestServiceState: Int? = null
 
     private val subscriptionsChangedListener =
         object : SubscriptionManager.OnSubscriptionsChangedListener() {
@@ -79,39 +82,85 @@ class AndroidTelephonyMonitor(context: Context) {
     }
 
     fun stop() {
-        if (registered) {
-            try {
-                appContext.unregisterReceiver(broadcastReceiver)
-            } catch (_: IllegalArgumentException) {
-                // Already unregistered.
-            } finally {
-                registered = false
-            }
+        registered = false
+        try {
+            appContext.unregisterReceiver(broadcastReceiver)
+        } catch (_: IllegalArgumentException) {
+            // Already unregistered.
         }
         unregisterSubscriptionsListener()
-        unregisterTelephonyListener()
+        clearAllBindings()
     }
 
     fun refresh() {
-        val activeSubId = resolveActiveSubscriptionId()
-        val activeTelephony = resolveTelephonyForSubscription(activeSubId)
-        rebindListenerIfNeeded(activeSubId, activeTelephony)
+        val activeSubs = readSortedActiveSubscriptions()
+        val primarySubId = resolveActiveSubscriptionId(activeSubs)
+        val primaryTelephony = resolveTelephonyForSubscription(primarySubId)
 
+        val desiredTargets = buildList {
+            if (activeSubs.isNotEmpty()) {
+                activeSubs.take(MAX_TRACKED_SIM_SLOTS).forEach { info ->
+                    resolveTelephonyForSubscription(info.subscriptionId)?.let { tm ->
+                        add(info.subscriptionId to tm)
+                    }
+                }
+            } else if (primaryTelephony != null) {
+                add(primarySubId to primaryTelephony)
+            }
+        }
+        if (registered) {
+            syncBindings(desiredTargets)
+        }
+
+        val hasAnySim = activeSubs.isNotEmpty() || hasActiveSim(primaryTelephony, activeSubs)
         if (isAirplaneModeOn()) {
             _state.value = NetworkState(
                 operatorName = "Авиарежим",
                 signalBars = 0,
-                hasSim = hasActiveSim(activeTelephony)
+                hasSim = hasAnySim,
+                simSlots = emptyList()
             )
             return
         }
 
-        if (activeTelephony == null) {
+        if (hasReadPhoneStatePermission() && activeSubs.size >= MAX_TRACKED_SIM_SLOTS) {
+            val twoSubs = activeSubs.take(MAX_TRACKED_SIM_SLOTS)
+            var primarySlotNumber: Int? = null
+            val slots = twoSubs.mapIndexed { index, info ->
+                val slotNumber = if (info.simSlotIndex >= 0) info.simSlotIndex + 1 else index + 1
+                if (info.subscriptionId == primarySubId) {
+                    primarySlotNumber = slotNumber
+                }
+                val binding = synchronized(bindingsLock) { observedBindings[info.subscriptionId] }
+                val tm = binding?.telephony ?: resolveTelephonyForSubscription(info.subscriptionId)
+                val cachedSignal = binding?.latestSignalLevel ?: 0
+                val cachedServiceState = binding?.latestServiceState
+                val currentServiceState = cachedServiceState ?: tm?.let { readServiceStateSafe(it) }
+                val rawOperator = readOperatorNameSafe(
+                    tm = tm,
+                    fallbackCarrierName = info.carrierName?.toString()
+                )
+                val bars = if (tm != null) readSignalLevel(tm, cachedSignal) else cachedSignal
+                TelephonySignalMapper.resolveSimSlotState(
+                    slotNumber = slotNumber,
+                    serviceState = currentServiceState,
+                    rawOperatorName = rawOperator,
+                    signalBars = bars
+                )
+            }
+            _state.value = TelephonySignalMapper.resolveDualSimNetworkState(
+                slots = slots,
+                primarySlotNumber = primarySlotNumber
+            )
+            return
+        }
+
+        if (primaryTelephony == null) {
             _state.value = NetworkState()
             return
         }
 
-        val simPresent = hasActiveSim(activeTelephony)
+        val simPresent = hasActiveSim(primaryTelephony, activeSubs)
         if (!simPresent) {
             _state.value = NetworkState(
                 operatorName = "Нет SIM",
@@ -121,16 +170,16 @@ class AndroidTelephonyMonitor(context: Context) {
             return
         }
 
-        val currentServiceState = latestServiceState ?: readServiceStateSafe(activeTelephony)
-        val rawOperator = try {
-            activeTelephony.networkOperatorName
-                ?.takeIf { it.isNotBlank() }
-                ?: activeTelephony.simOperatorName?.takeIf { it.isNotBlank() }
-        } catch (_: SecurityException) {
-            null
-        }
-
-        val bars = readSignalLevel(activeTelephony)
+        val binding = synchronized(bindingsLock) { observedBindings[primarySubId] }
+        val cachedSignal = binding?.latestSignalLevel ?: 0
+        val currentServiceState = binding?.latestServiceState ?: readServiceStateSafe(primaryTelephony)
+        val rawOperator = readOperatorNameSafe(
+            tm = primaryTelephony,
+            fallbackCarrierName = activeSubs.firstOrNull { it.subscriptionId == primarySubId }
+                ?.carrierName
+                ?.toString()
+        )
+        val bars = readSignalLevel(primaryTelephony, cachedSignal)
         _state.value = TelephonySignalMapper.resolveNetworkState(
             serviceState = currentServiceState,
             rawOperatorName = rawOperator,
@@ -144,7 +193,23 @@ class AndroidTelephonyMonitor(context: Context) {
     fun activeTelephonyManager(): TelephonyManager? =
         resolveTelephonyForSubscription(resolveActiveSubscriptionId())
 
-    private fun resolveActiveSubscriptionId(): Int {
+    @SuppressLint("MissingPermission")
+    private fun readSortedActiveSubscriptions(): List<SubscriptionInfo> {
+        if (!hasReadPhoneStatePermission()) return emptyList()
+        return try {
+            subscriptionManager?.activeSubscriptionInfoList
+                .orEmpty()
+                .sortedWith(compareBy<SubscriptionInfo>({ it.simSlotIndex }, { it.subscriptionId }))
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: RuntimeException) {
+            emptyList()
+        }
+    }
+
+    private fun resolveActiveSubscriptionId(
+        preloadedSubs: List<SubscriptionInfo>? = null
+    ): Int {
         if (!hasReadPhoneStatePermission()) {
             return SubscriptionManager.INVALID_SUBSCRIPTION_ID
         }
@@ -158,9 +223,8 @@ class AndroidTelephonyMonitor(context: Context) {
                     if (defaultSub != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
                         defaultSub
                     } else {
-                        @SuppressLint("MissingPermission")
-                        val activeList = subscriptionManager?.activeSubscriptionInfoList
-                        activeList?.firstOrNull()?.subscriptionId
+                        val activeList = preloadedSubs ?: readSortedActiveSubscriptions()
+                        activeList.firstOrNull()?.subscriptionId
                             ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
                     }
                 }
@@ -182,16 +246,14 @@ class AndroidTelephonyMonitor(context: Context) {
         }
     }
 
-    private fun hasActiveSim(tm: TelephonyManager?): Boolean {
+    private fun hasActiveSim(
+        tm: TelephonyManager?,
+        preloadedSubs: List<SubscriptionInfo>? = null
+    ): Boolean {
         if (tm == null) return false
         if (hasReadPhoneStatePermission()) {
-            try {
-                @SuppressLint("MissingPermission")
-                val subs = subscriptionManager?.activeSubscriptionInfoList
-                if (!subs.isNullOrEmpty()) return true
-            } catch (_: SecurityException) {
-                // Fallback to simState below.
-            }
+            val subs = preloadedSubs ?: readSortedActiveSubscriptions()
+            if (subs.isNotEmpty()) return true
         }
         return try {
             tm.simState != TelephonyManager.SIM_STATE_ABSENT &&
@@ -201,15 +263,29 @@ class AndroidTelephonyMonitor(context: Context) {
         }
     }
 
-    private fun readSignalLevel(tm: TelephonyManager): Int {
+    private fun readOperatorNameSafe(
+        tm: TelephonyManager?,
+        fallbackCarrierName: String? = null
+    ): String? {
+        val fromTelephony = try {
+            tm?.networkOperatorName
+                ?.takeIf { it.isNotBlank() }
+                ?: tm?.simOperatorName?.takeIf { it.isNotBlank() }
+        } catch (_: SecurityException) {
+            null
+        }
+        return fromTelephony ?: fallbackCarrierName?.takeIf { it.isNotBlank() }
+    }
+
+    private fun readSignalLevel(tm: TelephonyManager, fallbackLevel: Int): Int {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                tm.signalStrength?.let { extractSignalLevel(it) } ?: latestSignalLevel
+                tm.signalStrength?.let { extractSignalLevel(it) } ?: fallbackLevel
             } else {
-                latestSignalLevel
+                fallbackLevel
             }
         } catch (_: SecurityException) {
-            latestSignalLevel
+            fallbackLevel
         }
     }
 
@@ -282,39 +358,63 @@ class AndroidTelephonyMonitor(context: Context) {
             Manifest.permission.READ_PHONE_STATE
         ) == PackageManager.PERMISSION_GRANTED
 
-    private fun rebindListenerIfNeeded(subId: Int, tm: TelephonyManager?) {
-        if (tm == null) {
-            unregisterTelephonyListener()
-            return
+    private fun syncBindings(desiredTargets: List<Pair<Int, TelephonyManager>>) {
+        val desiredBySubId = linkedMapOf<Int, TelephonyManager>().apply {
+            desiredTargets.forEach { (subId, tm) -> put(subId, tm) }
         }
-        if (observedTelephony != null && observedSubscriptionId == subId) {
-            return
-        }
-        unregisterTelephonyListener()
+        val toRegister = mutableListOf<ObservedSimBinding>()
+        val toUnregister = mutableListOf<ObservedSimBinding>()
 
-        latestSignalLevel = 0
-        latestServiceState = null
-        observedSubscriptionId = subId
-        observedTelephony = tm
+        synchronized(bindingsLock) {
+            val existingKeys = observedBindings.keys.toList()
+            for (subId in existingKeys) {
+                if (subId !in desiredBySubId) {
+                    observedBindings.remove(subId)?.let { toUnregister += it }
+                }
+            }
+            for ((subId, tm) in desiredBySubId) {
+                if (subId !in observedBindings) {
+                    val binding = ObservedSimBinding(subscriptionId = subId, telephony = tm)
+                    observedBindings[subId] = binding
+                    toRegister += binding
+                }
+            }
+        }
+
+        toUnregister.forEach { unregisterBinding(it) }
+        toRegister.forEach { registerBinding(it) }
+    }
+
+    private fun clearAllBindings() {
+        val toUnregister = synchronized(bindingsLock) {
+            observedBindings.values.toList().also {
+                observedBindings.clear()
+            }
+        }
+        toUnregister.forEach { unregisterBinding(it) }
+    }
+
+    private fun registerBinding(binding: ObservedSimBinding) {
+        val tm = binding.telephony
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val callback = object : TelephonyCallback(),
                     TelephonyCallback.SignalStrengthsListener,
                     TelephonyCallback.ServiceStateListener {
                     override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
-                        latestSignalLevel = extractSignalLevel(signalStrength)
+                        binding.latestSignalLevel = extractSignalLevel(signalStrength)
                         refresh()
                     }
 
                     override fun onServiceStateChanged(serviceState: ServiceState) {
-                        latestServiceState = serviceState.state
+                        binding.latestServiceState = serviceState.state
                         refresh()
                     }
                 }
                 tm.registerTelephonyCallback(appContext.mainExecutor, callback)
-                telephonyCallback = callback
+                binding.callback = callback
             } else {
-                registerLegacyPhoneStateListener(tm)
+                registerLegacyPhoneStateListener(binding)
             }
         } catch (_: SecurityException) {
             // Safe fallback: status still updates via refresh/broadcasts.
@@ -324,13 +424,13 @@ class AndroidTelephonyMonitor(context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    private fun registerLegacyPhoneStateListener(tm: TelephonyManager) {
+    private fun registerLegacyPhoneStateListener(binding: ObservedSimBinding) {
         val listener = object : android.telephony.PhoneStateListener() {
             @Deprecated("Deprecated in Java")
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) {
                 if (signalStrength != null) {
-                    latestSignalLevel = extractSignalLevel(signalStrength)
+                    binding.latestSignalLevel = extractSignalLevel(signalStrength)
                 }
                 refresh()
             }
@@ -338,29 +438,29 @@ class AndroidTelephonyMonitor(context: Context) {
             @Deprecated("Deprecated in Java")
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onServiceStateChanged(serviceState: ServiceState?) {
-                latestServiceState = serviceState?.state
+                binding.latestServiceState = serviceState?.state
                 refresh()
             }
         }
-        tm.listen(
+        binding.telephony.listen(
             listener,
             android.telephony.PhoneStateListener.LISTEN_SIGNAL_STRENGTHS or
                 android.telephony.PhoneStateListener.LISTEN_SERVICE_STATE
         )
-        legacyListener = listener
+        binding.legacyListener = listener
     }
 
     @Suppress("DEPRECATION")
-    private fun unregisterTelephonyListener() {
-        val tm = observedTelephony ?: return
+    private fun unregisterBinding(binding: ObservedSimBinding) {
+        val tm = binding.telephony
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val callback = telephonyCallback as? TelephonyCallback
+                val callback = binding.callback as? TelephonyCallback
                 if (callback != null) {
                     tm.unregisterTelephonyCallback(callback)
                 }
             } else {
-                val listener = legacyListener as? android.telephony.PhoneStateListener
+                val listener = binding.legacyListener as? android.telephony.PhoneStateListener
                 if (listener != null) {
                     tm.listen(listener, android.telephony.PhoneStateListener.LISTEN_NONE)
                 }
@@ -368,10 +468,12 @@ class AndroidTelephonyMonitor(context: Context) {
         } catch (_: Exception) {
             // Ignore cleanup errors.
         } finally {
-            telephonyCallback = null
-            legacyListener = null
-            observedTelephony = null
-            observedSubscriptionId = null
+            binding.callback = null
+            binding.legacyListener = null
         }
+    }
+
+    private companion object {
+        const val MAX_TRACKED_SIM_SLOTS = 2
     }
 }

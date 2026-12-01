@@ -36,17 +36,20 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kz.nokia.shell.system.BatteryState
 import kz.nokia.shell.system.NetworkState
+import kz.nokia.shell.system.SimSlotSignalState
 import kz.nokia.shell.system.batterySegmentsForPercent
 import kz.nokia.shell.ui.theme.NokiaColors
+import kz.nokia.shell.ui.theme.NokiaShellTheme
 
 /**
- * Статус-бар LCD: слева шкала сигнала, имя оператора РК и опциональные иконки
- * (беззвучный режим / фонарик); справа крупный индикатор батареи.
+ * Статус-бар LCD: слева шкала сигнала (одна или компактная Dual SIM 1/2),
+ * имя оператора РК и опциональные иконки (беззвучный режим / фонарик); справа крупный индикатор батареи.
  */
 @Composable
 fun LcdStatusBar(
@@ -56,6 +59,8 @@ fun LcdStatusBar(
     isFlashlightOn: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val isDualSim = network.simSlots.size >= 2
+
     ColumnStatusBarWrapper(modifier = modifier) {
         Row(
             modifier = Modifier
@@ -70,21 +75,37 @@ fun LcdStatusBar(
                     .padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SignalBarsIcon(
-                    bars = network.signalBars,
-                    modifier = Modifier.size(width = 18.dp, height = 13.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = network.operatorName,
-                    color = NokiaColors.LcdInkPrimary,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+                if (isDualSim) {
+                    DualSimSignalGroup(slots = network.simSlots)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = network.operatorName,
+                        color = NokiaColors.LcdInkPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                } else {
+                    SignalBarsIcon(
+                        bars = network.signalBars,
+                        modifier = Modifier.size(width = 18.dp, height = 13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = network.operatorName,
+                        color = NokiaColors.LcdInkPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
                 if (isSilentMode) {
                     Spacer(modifier = Modifier.width(5.dp))
                     SilentSpeakerIcon(modifier = Modifier.size(13.dp))
@@ -100,6 +121,60 @@ fun LcdStatusBar(
                 isCharging = battery.isCharging
             )
         }
+    }
+}
+
+@Composable
+private fun DualSimSignalGroup(
+    slots: List<SimSlotSignalState>,
+    modifier: Modifier = Modifier
+) {
+    val visibleSlots = slots.take(2)
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        visibleSlots.forEachIndexed { index, slot ->
+            if (index > 0) {
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            SimSlotSignalItem(slot = slot)
+        }
+    }
+}
+
+@Composable
+private fun SimSlotSignalItem(
+    slot: SimSlotSignalState,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(2.5.dp))
+                .background(NokiaColors.LcdInkPrimary)
+                .padding(horizontal = 3.dp, vertical = 1.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = slot.slotNumber.toString(),
+                color = NokiaColors.LcdBackground,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                lineHeight = 11.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Spacer(modifier = Modifier.width(1.5.dp))
+        SignalBarsIcon(
+            bars = slot.signalBars,
+            modifier = Modifier.size(width = 14.dp, height = 13.dp)
+        )
     }
 }
 
@@ -364,6 +439,29 @@ fun LcdBezelContainer(
                     }
             )
             content()
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 336, heightDp = 64)
+@Composable
+private fun DualSimStatusBarPreview() {
+    NokiaShellTheme {
+        LcdBezelContainer(modifier = Modifier.fillMaxWidth()) {
+            LcdStatusBar(
+                network = NetworkState(
+                    operatorName = "Beeline/Tele2",
+                    signalBars = 4,
+                    hasSim = true,
+                    simSlots = listOf(
+                        SimSlotSignalState(slotNumber = 1, operatorName = "Beeline", signalBars = 4),
+                        SimSlotSignalState(slotNumber = 2, operatorName = "Tele2", signalBars = 2)
+                    )
+                ),
+                battery = BatteryState(percent = 100, isCharging = false),
+                isSilentMode = true,
+                isFlashlightOn = true
+            )
         }
     }
 }
