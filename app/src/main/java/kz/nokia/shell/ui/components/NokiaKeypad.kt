@@ -301,7 +301,7 @@ fun NokiaCircularDpad(
                     val cx = w / 2f
                     val cy = h / 2f
                     val highlightInset = 3.dp.toPx()
-                    val highlightStroke = 3.dp.toPx()
+                    val highlightStroke = 3.2.dp.toPx()
 
                     fun drawSectorGlow(
                         glow: Float,
@@ -320,10 +320,10 @@ fun NokiaCircularDpad(
                         sectorPath.close()
                         drawPath(
                             path = sectorPath,
-                            color = NokiaColors.DpadGlowFill.copy(alpha = 0.80f * glow)
+                            color = NokiaColors.DpadGlowFill.copy(alpha = 0.85f * glow)
                         )
                         drawLine(
-                            color = NokiaColors.DpadGlowHighlight.copy(alpha = 0.55f * glow),
+                            color = NokiaColors.DpadGlowHighlight.copy(alpha = 0.85f * glow),
                             start = hlStart,
                             end = hlEnd,
                             strokeWidth = highlightStroke,
@@ -356,9 +356,11 @@ fun NokiaCircularDpad(
                         hlEnd = Offset(highlightInset, h * 0.82f)
                     )
 
-                    val stroke = 1.5.dp.toPx()
-                    val outer = 0.08f
-                    val inner = 0.27f
+                    val notchStroke = 2.6.dp.toPx()
+                    val bevelStroke = 1.dp.toPx()
+                    val bevelOffsetY = 1.2.dp.toPx()
+                    val outer = 0.055f
+                    val inner = 0.255f
                     for (xFlip in listOf(false, true)) {
                         for (yFlip in listOf(false, true)) {
                             val ox = if (xFlip) 1f - outer else outer
@@ -369,7 +371,14 @@ fun NokiaCircularDpad(
                                 color = NokiaColors.ChromeNotch,
                                 start = Offset(w * ox, h * oy),
                                 end = Offset(w * ix, h * iy),
-                                strokeWidth = stroke,
+                                strokeWidth = notchStroke,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = NokiaColors.ChromeNotchHighlight,
+                                start = Offset(w * ox, h * oy + bevelOffsetY),
+                                end = Offset(w * ix, h * iy + bevelOffsetY),
+                                strokeWidth = bevelStroke,
                                 cap = StrokeCap.Round
                             )
                         }
@@ -460,7 +469,7 @@ private fun DpadDirectionButton(
         label = "dpadArrowColor"
     )
     val arrowScale by animateFloatAsState(
-        targetValue = if (isPressed) 1.16f else 1f,
+        targetValue = if (isPressed) 1.18f else 1f,
         animationSpec = tween(durationMillis = if (isPressed) 60 else 180),
         label = "dpadArrowScale"
     )
@@ -501,6 +510,11 @@ private fun OkSapphireButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val borderColor by animateColorAsState(
+        targetValue = if (isPressed) NokiaColors.OkPressedBorder else NokiaColors.OkBorder,
+        animationSpec = tween(durationMillis = if (isPressed) 60 else 180),
+        label = "okBorderColor"
+    )
 
     LaunchedEffect(isPressed) {
         if (isPressed) onTouchDown()
@@ -532,7 +546,7 @@ private fun OkSapphireButton(
                         1.0f to NokiaColors.OkBottom
                     )
                 )
-                .border(2.dp, NokiaColors.OkBorder, shape),
+                .border(2.dp, borderColor, shape),
             contentAlignment = Alignment.Center
         ) {
             Text(
