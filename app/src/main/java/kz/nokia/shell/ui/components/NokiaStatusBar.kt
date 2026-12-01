@@ -48,8 +48,8 @@ import kz.nokia.shell.ui.theme.NokiaColors
 import kz.nokia.shell.ui.theme.NokiaShellTheme
 
 /**
- * Статус-бар LCD: слева шкала сигнала (одна или компактная Dual SIM 1/2),
- * имя оператора РК и опциональные иконки (беззвучный режим / фонарик); справа крупный индикатор батареи.
+ * Статус-бар LCD: слева одна шкала + оператор (или две компактные строки Dual SIM `1`/`2` со своей шкалой
+ * и оператором рядом) и монохромные иконки; справа крупный индикатор батареи.
  */
 @Composable
 fun LcdStatusBar(
@@ -65,7 +65,7 @@ fun LcdStatusBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = if (isDualSim) 4.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -76,17 +76,8 @@ fun LcdStatusBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (isDualSim) {
-                    DualSimSignalGroup(slots = network.simSlots)
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = network.operatorName,
-                        color = NokiaColors.LcdInkPrimary,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                    DualSimStackedSignalColumn(
+                        slots = network.simSlots,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                 } else {
@@ -125,26 +116,22 @@ fun LcdStatusBar(
 }
 
 @Composable
-private fun DualSimSignalGroup(
+private fun DualSimStackedSignalColumn(
     slots: List<SimSlotSignalState>,
     modifier: Modifier = Modifier
 ) {
-    val visibleSlots = slots.take(2)
-    Row(
+    Column(
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        visibleSlots.forEachIndexed { index, slot ->
-            if (index > 0) {
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-            SimSlotSignalItem(slot = slot)
+        slots.take(2).forEach { slot ->
+            DualSimSlotRow(slot = slot)
         }
     }
 }
 
 @Composable
-private fun SimSlotSignalItem(
+private fun DualSimSlotRow(
     slot: SimSlotSignalState,
     modifier: Modifier = Modifier
 ) {
@@ -163,17 +150,29 @@ private fun SimSlotSignalItem(
                 text = slot.slotNumber.toString(),
                 color = NokiaColors.LcdBackground,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 fontWeight = FontWeight.Black,
-                lineHeight = 11.sp,
+                lineHeight = 10.sp,
                 maxLines = 1,
                 softWrap = false
             )
         }
-        Spacer(modifier = Modifier.width(1.5.dp))
+        Spacer(modifier = Modifier.width(2.5.dp))
         SignalBarsIcon(
             bars = slot.signalBars,
-            modifier = Modifier.size(width = 14.dp, height = 13.dp)
+            modifier = Modifier.size(width = 14.dp, height = 11.dp)
+        )
+        Spacer(modifier = Modifier.width(3.5.dp))
+        Text(
+            text = slot.operatorName,
+            color = NokiaColors.LcdInkPrimary,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            lineHeight = 12.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -445,7 +444,7 @@ fun LcdBezelContainer(
 
 @Preview(showBackground = true, widthDp = 336, heightDp = 64)
 @Composable
-private fun DualSimStatusBarPreview() {
+private fun DualSimStackedNormalPreview() {
     NokiaShellTheme {
         LcdBezelContainer(modifier = Modifier.fillMaxWidth()) {
             LcdStatusBar(
@@ -456,6 +455,29 @@ private fun DualSimStatusBarPreview() {
                     simSlots = listOf(
                         SimSlotSignalState(slotNumber = 1, operatorName = "Beeline", signalBars = 4),
                         SimSlotSignalState(slotNumber = 2, operatorName = "Tele2", signalBars = 2)
+                    )
+                ),
+                battery = BatteryState(percent = 87, isCharging = false),
+                isSilentMode = false,
+                isFlashlightOn = false
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 336, heightDp = 64)
+@Composable
+private fun DualSimStackedOneOfflinePreview() {
+    NokiaShellTheme {
+        LcdBezelContainer(modifier = Modifier.fillMaxWidth()) {
+            LcdStatusBar(
+                network = NetworkState(
+                    operatorName = "Beeline",
+                    signalBars = 4,
+                    hasSim = true,
+                    simSlots = listOf(
+                        SimSlotSignalState(slotNumber = 1, operatorName = "Beeline", signalBars = 4),
+                        SimSlotSignalState(slotNumber = 2, operatorName = "Нет сети", signalBars = 0, inService = false)
                     )
                 ),
                 battery = BatteryState(percent = 100, isCharging = false),
