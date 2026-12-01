@@ -553,7 +553,7 @@ private fun CallKeyButton(
             painter = painterResource(id = R.drawable.ic_handset_call),
             contentDescription = "Вызов",
             colorFilter = ColorFilter.tint(Color.White),
-            modifier = Modifier.size(26.dp)
+            modifier = Modifier.size(width = 32.dp, height = 24.dp)
         )
     }
 }
@@ -578,7 +578,7 @@ private fun HangupKeyButton(
             painter = painterResource(id = R.drawable.ic_handset_hangup),
             contentDescription = "Сброс",
             colorFilter = ColorFilter.tint(Color.White),
-            modifier = Modifier.size(width = 30.dp, height = 22.dp)
+            modifier = Modifier.size(width = 32.dp, height = 24.dp)
         )
     }
 }
