@@ -361,6 +361,7 @@ class ShellViewModelTest {
             }
         }
 
+        val placedCalls = mutableListOf<String>()
         var longPressConfirmCount = 0
         val feedback = object : ShellFeedback {
             override fun onKeyPress(digitOrSymbol: Char?, isSilentMode: Boolean) = Unit
@@ -376,11 +377,17 @@ class ShellViewModelTest {
             contactsFlow = contacts,
             smsFlow = sms,
             speedDialStore = speedDial,
+            callExecutor = { placedCalls += it; true },
             feedback = feedback
         )
 
-        // Open ContactDetail for Болат (id=10L at index 0)
+        // Open ContactDetail for Болат (id=10L at index 0), but first verify ContactsList green-call-only behavior
         viewModel.dispatch(ShellAction.PressRightSoft)
+        viewModel.dispatch(ShellAction.PressOk)
+        viewModel.dispatch(ShellAction.PressLeftSoft)
+        viewModel.dispatch(ShellAction.TapContact(0))
+        assertTrue(placedCalls.isEmpty())
+
         viewModel.dispatch(ShellAction.OpenContactDetail(0))
         val detailBeforeRefresh = viewModel.uiState.value.screen as ShellScreen.ContactDetail
         assertEquals(10L, detailBeforeRefresh.contactId)
@@ -406,12 +413,14 @@ class ShellViewModelTest {
             (viewModel.uiState.value.screen as ShellScreen.ContactDetail).speedDialNotice
         )
 
-        // Go back to Contacts -> opens updated position (index 1) -> go Home
+        // Go back to Contacts -> opens updated position (index 1) -> green key dials Болат -> go Home
         viewModel.dispatch(ShellAction.PressRightSoft)
         assertEquals(
             ShellScreen.ContactsList(selectedIndex = 1, returnToMenu = false),
             viewModel.uiState.value.screen
         )
+        viewModel.dispatch(ShellAction.PressGreenCall)
+        assertEquals(listOf("+77011111111"), placedCalls)
         viewModel.dispatch(ShellAction.PressRed)
 
         // Open MessageDetail for 101L, new SMS arrives at top -> 101L moves to index 1, MessageDetail stays on 101L!

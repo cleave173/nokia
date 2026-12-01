@@ -273,8 +273,20 @@ class ShellStateMachineTest {
     }
 
     @Test
-    fun `contacts navigation, safe row tap, contact detail speed dial by id, and call log`() {
-        // First tap on unselected contact row (index 1) selects without calling; second tap calls
+    fun `contacts navigation, green-call-only contact dialing, detail speed dial, and call log`() {
+        // ContactsList: TapContact selects only (re-tap does NOT call), PressOk/PressLeftSoft do NOT call,
+        // PressGreenCall dials selected contact, empty ContactsList PressLeftSoft opens AddContactForm
+        val emptyContacts = ShellReduceContext(contactsCount = 0)
+        val openAddFromEmpty = ShellStateMachine.reduce(
+            ShellNavState(ShellScreen.ContactsList(selectedIndex = 0, returnToMenu = false)),
+            ShellAction.PressLeftSoft,
+            emptyContacts
+        )
+        assertEquals(
+            ShellScreen.AddContactForm(returnToServiceMenu = false),
+            openAddFromEmpty.state.screen
+        )
+
         val contactsOpen = ShellStateMachine.reduce(ShellNavState(), ShellAction.PressRightSoft, testContext)
         assertEquals(ShellScreen.ContactsList(selectedIndex = 0, returnToMenu = false), contactsOpen.state.screen)
 
@@ -283,7 +295,19 @@ class ShellStateMachineTest {
         assertEquals(ShellScreen.ContactsList(selectedIndex = 1, returnToMenu = false), tapUnselected.state.screen)
 
         val tapSelected = ShellStateMachine.reduce(tapUnselected.state, ShellAction.TapContact(1), testContext)
-        assertEquals(ShellEffect.PlaceCall("+77021112233"), tapSelected.effect)
+        assertNull(tapSelected.effect)
+        assertEquals(ShellScreen.ContactsList(selectedIndex = 1, returnToMenu = false), tapSelected.state.screen)
+
+        val okInContacts = ShellStateMachine.reduce(tapUnselected.state, ShellAction.PressOk, testContext)
+        assertNull(okInContacts.effect)
+        assertEquals(ShellScreen.ContactsList(selectedIndex = 1, returnToMenu = false), okInContacts.state.screen)
+
+        val leftSoftInContacts = ShellStateMachine.reduce(tapUnselected.state, ShellAction.PressLeftSoft, testContext)
+        assertNull(leftSoftInContacts.effect)
+        assertEquals(ShellScreen.ContactsList(selectedIndex = 1, returnToMenu = false), leftSoftInContacts.state.screen)
+
+        val greenCallInContacts = ShellStateMachine.reduce(tapUnselected.state, ShellAction.PressGreenCall, testContext)
+        assertEquals(ShellEffect.PlaceCall("+77021112233"), greenCallInContacts.effect)
 
         val detail = ShellStateMachine.reduce(tapUnselected.state, ShellAction.PressRight, testContext)
         assertEquals(

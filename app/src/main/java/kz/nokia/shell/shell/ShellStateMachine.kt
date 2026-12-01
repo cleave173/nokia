@@ -230,7 +230,7 @@ object ShellStateMachine {
                 if (context.contactsCount <= 0) {
                     openAddContactForm(state, returnToServiceMenu = false)
                 } else {
-                    callContactAt(state, screen.selectedIndex, context)
+                    ShellReduceResult(state)
                 }
             }
             is ShellScreen.ContactDetail -> callContactById(state, screen.contactId, context)
@@ -379,7 +379,7 @@ object ShellStateMachine {
             ShellScreen.Home -> ShellReduceResult(state.copy(screen = ShellScreen.Menu(selectedIndex = 0)))
             is ShellScreen.Menu -> openMenuItem(state, screen.selectedIndex)
             is ShellScreen.Dialer -> initiateCallFromDialer(state, screen)
-            is ShellScreen.ContactsList -> callContactAt(state, screen.selectedIndex, context)
+            is ShellScreen.ContactsList -> ShellReduceResult(state)
             is ShellScreen.ContactDetail -> ShellReduceResult(
                 state = state.copy(screen = screen.copy(speedDialNotice = null)),
                 effect = ShellEffect.ToggleNextSpeedDial(screen.contactId)
@@ -1110,7 +1110,7 @@ object ShellStateMachine {
         if (context.contactsCount <= 0) return ShellReduceResult(state)
         val safeIndex = index.coerceIn(0, context.contactsCount - 1)
         return if (current.selectedIndex == safeIndex) {
-            callContactAt(state, safeIndex, context)
+            ShellReduceResult(state)
         } else {
             ShellReduceResult(state.copy(screen = current.copy(selectedIndex = safeIndex)))
         }

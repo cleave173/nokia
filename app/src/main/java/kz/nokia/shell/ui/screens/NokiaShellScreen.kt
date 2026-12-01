@@ -108,7 +108,6 @@ fun NokiaShellScreen(
                 onRowTap = { idx ->
                     dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.TapContact(idx))
                 },
-                onCallSelectedClick = { dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.PressLeftSoft) },
                 onOpenDetail = { idx ->
                     dispatchWithTouch(onKeyTouchDown, onAction, ShellAction.OpenContactDetail(idx))
                 },

@@ -42,7 +42,6 @@ fun ContactsLcdContent(
     selectedIndex: Int,
     speedDialAssignments: Map<Char, SpeedDialEntry>,
     onRowTap: (Int) -> Unit,
-    onCallSelectedClick: () -> Unit,
     onOpenDetail: (Int) -> Unit,
     onAddContactClick: () -> Unit,
     onBackClick: () -> Unit,
@@ -173,8 +172,8 @@ fun ContactsLcdContent(
                 }
 
                 LcdSoftBar(
-                    leftLabel = "Вызов",
-                    onLeftClick = onCallSelectedClick,
+                    leftLabel = "",
+                    onLeftClick = null,
                     centerLabel = "${safeIndex + 1}/${contacts.size}",
                     onCenterClick = { onOpenDetail(safeIndex) },
                     rightLabel = "Назад",
