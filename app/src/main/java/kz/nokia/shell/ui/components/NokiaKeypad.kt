@@ -39,12 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -205,6 +205,9 @@ fun NokiaNavigationCluster(
     }
 }
 
+/**
+ * Центральный скруглённо-квадратный D-Pad Nokia (squircle-рамка ▲▼◀▶ и кнопка «ОК» строго по центру).
+ */
 @Composable
 fun NokiaCircularDpad(
     size: Dp,
@@ -216,9 +219,14 @@ fun NokiaCircularDpad(
     onTouchDown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val wellRadius = (size * 0.175f).coerceIn(22.dp, 30.dp)
+    val wellShape = RoundedCornerShape(wellRadius)
     val ringSize = size - 6.dp
+    val ringShape = RoundedCornerShape((wellRadius - 3.dp).coerceAtLeast(18.dp))
     val okSocketSize = ringSize * 0.49f
+    val okSocketShape = RoundedCornerShape((okSocketSize * 0.22f).coerceIn(14.dp, 20.dp))
     val okButtonSize = okSocketSize - 7.dp
+    val okButtonShape = RoundedCornerShape(((okSocketSize * 0.22f) - 3.dp).coerceIn(11.dp, 17.dp))
     val arrowCenterOffset = ringSize * 0.045f
 
     val upInteraction = remember { MutableInteractionSource() }
@@ -251,11 +259,12 @@ fun NokiaCircularDpad(
         animationSpec = tween(durationMillis = if (rightPressed) 60 else 180),
         label = "dpadRightGlow"
     )
+    val sectorPath = remember { Path() }
 
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(wellShape)
             .background(
                 Brush.verticalGradient(
                     listOf(NokiaColors.DpadWellTop, NokiaColors.DpadWellBottom)
@@ -264,18 +273,18 @@ fun NokiaCircularDpad(
             .padding(3.dp),
         contentAlignment = Alignment.Center
     ) {
-        // Outer 3D bottom lip of chrome ring
+        // Outer 3D bottom lip of chrome squircle ring
         Box(
             modifier = Modifier
                 .size(ringSize)
-                .clip(CircleShape)
+                .clip(ringShape)
                 .background(NokiaColors.ChromeShadow)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(bottom = 3.dp)
-                    .clip(CircleShape)
+                    .clip(ringShape)
                     .background(
                         Brush.verticalGradient(
                             0.0f to NokiaColors.ChromeTop,
@@ -283,44 +292,73 @@ fun NokiaCircularDpad(
                             1.0f to NokiaColors.ChromeBottom
                         )
                     )
-                    .border(2.dp, NokiaColors.ChromeBorder, CircleShape)
+                    .border(2.dp, NokiaColors.ChromeBorder, ringShape)
             ) {
-                // Pressed 90-degree sapphire glow sectors beneath the 45-degree notches & OK socket
+                // Pressed sapphire triangular glow sectors clipped by ringShape + diagonal 45° notches
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = this.size.width
                     val h = this.size.height
+                    val cx = w / 2f
+                    val cy = h / 2f
                     val highlightInset = 3.dp.toPx()
                     val highlightStroke = 3.dp.toPx()
 
-                    val sectors = listOf(
-                        -135f to upGlow,
-                        -45f to rightGlow,
-                        45f to downGlow,
-                        135f to leftGlow
-                    )
-                    for ((startAngle, glow) in sectors) {
-                        if (glow > 0.01f) {
-                            drawArc(
-                                color = NokiaColors.DpadGlowFill.copy(alpha = 0.80f * glow),
-                                startAngle = startAngle,
-                                sweepAngle = 90f,
-                                useCenter = true
-                            )
-                            drawArc(
-                                color = NokiaColors.DpadGlowHighlight.copy(alpha = 0.55f * glow),
-                                startAngle = startAngle + 2f,
-                                sweepAngle = 86f,
-                                useCenter = false,
-                                topLeft = Offset(highlightInset, highlightInset),
-                                size = Size(w - highlightInset * 2f, h - highlightInset * 2f),
-                                style = Stroke(width = highlightStroke, cap = StrokeCap.Round)
-                            )
-                        }
+                    fun drawSectorGlow(
+                        glow: Float,
+                        x1: Float,
+                        y1: Float,
+                        x2: Float,
+                        y2: Float,
+                        hlStart: Offset,
+                        hlEnd: Offset
+                    ) {
+                        if (glow <= 0.01f) return
+                        sectorPath.reset()
+                        sectorPath.moveTo(cx, cy)
+                        sectorPath.lineTo(x1, y1)
+                        sectorPath.lineTo(x2, y2)
+                        sectorPath.close()
+                        drawPath(
+                            path = sectorPath,
+                            color = NokiaColors.DpadGlowFill.copy(alpha = 0.80f * glow)
+                        )
+                        drawLine(
+                            color = NokiaColors.DpadGlowHighlight.copy(alpha = 0.55f * glow),
+                            start = hlStart,
+                            end = hlEnd,
+                            strokeWidth = highlightStroke,
+                            cap = StrokeCap.Round
+                        )
                     }
 
+                    drawSectorGlow(
+                        glow = upGlow,
+                        x1 = 0f, y1 = 0f, x2 = w, y2 = 0f,
+                        hlStart = Offset(w * 0.18f, highlightInset),
+                        hlEnd = Offset(w * 0.82f, highlightInset)
+                    )
+                    drawSectorGlow(
+                        glow = rightGlow,
+                        x1 = w, y1 = 0f, x2 = w, y2 = h,
+                        hlStart = Offset(w - highlightInset, h * 0.18f),
+                        hlEnd = Offset(w - highlightInset, h * 0.82f)
+                    )
+                    drawSectorGlow(
+                        glow = downGlow,
+                        x1 = w, y1 = h, x2 = 0f, y2 = h,
+                        hlStart = Offset(w * 0.18f, h - highlightInset),
+                        hlEnd = Offset(w * 0.82f, h - highlightInset)
+                    )
+                    drawSectorGlow(
+                        glow = leftGlow,
+                        x1 = 0f, y1 = h, x2 = 0f, y2 = 0f,
+                        hlStart = Offset(highlightInset, h * 0.18f),
+                        hlEnd = Offset(highlightInset, h * 0.82f)
+                    )
+
                     val stroke = 1.5.dp.toPx()
-                    val outer = 0.15f
-                    val inner = 0.32f
+                    val outer = 0.08f
+                    val inner = 0.27f
                     for (xFlip in listOf(false, true)) {
                         for (yFlip in listOf(false, true)) {
                             val ox = if (xFlip) 1f - outer else outer
@@ -338,7 +376,7 @@ fun NokiaCircularDpad(
                     }
                 }
 
-                // 4 direction buttons with widened hit targets overlapping under OK socket (no dead gaps)
+                // 4 direction buttons with widened hit targets along squircle sides
                 DpadDirectionButton(
                     symbol = "▲",
                     contentPadding = PaddingValues(bottom = arrowCenterOffset),
@@ -348,7 +386,7 @@ fun NokiaCircularDpad(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 1.dp)
-                        .size(width = ringSize * 0.56f, height = ringSize * 0.30f)
+                        .size(width = ringSize * 0.64f, height = ringSize * 0.30f)
                 )
                 DpadDirectionButton(
                     symbol = "▼",
@@ -359,7 +397,7 @@ fun NokiaCircularDpad(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 1.dp)
-                        .size(width = ringSize * 0.56f, height = ringSize * 0.30f)
+                        .size(width = ringSize * 0.64f, height = ringSize * 0.30f)
                 )
                 DpadDirectionButton(
                     symbol = "◀",
@@ -370,7 +408,7 @@ fun NokiaCircularDpad(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = 1.dp)
-                        .size(width = ringSize * 0.30f, height = ringSize * 0.56f)
+                        .size(width = ringSize * 0.30f, height = ringSize * 0.64f)
                 )
                 DpadDirectionButton(
                     symbol = "▶",
@@ -381,20 +419,21 @@ fun NokiaCircularDpad(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .padding(end = 1.dp)
-                        .size(width = ringSize * 0.30f, height = ringSize * 0.56f)
+                        .size(width = ringSize * 0.30f, height = ringSize * 0.64f)
                 )
 
-                // Strictly centered dark socket + sapphire 3D OK button (last in z-order)
+                // Strictly centered dark squircle socket + sapphire 3D OK button (last in z-order)
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .size(okSocketSize)
-                        .clip(CircleShape)
+                        .clip(okSocketShape)
                         .background(NokiaColors.OkWell),
                     contentAlignment = Alignment.Center
                 ) {
                     OkSapphireButton(
                         size = okButtonSize,
+                        shape = okButtonShape,
                         onClick = onOk,
                         onTouchDown = onTouchDown
                     )
@@ -455,8 +494,10 @@ private fun DpadDirectionButton(
 @Composable
 private fun OkSapphireButton(
     size: Dp,
+    shape: Shape,
     onClick: () -> Unit,
-    onTouchDown: () -> Unit
+    onTouchDown: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -466,10 +507,10 @@ private fun OkSapphireButton(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .scale(if (isPressed) 0.95f else 1f)
-            .clip(CircleShape)
+            .clip(shape)
             .background(NokiaColors.OkShadow)
             .combinedClickable(
                 interactionSource = interactionSource,
@@ -483,7 +524,7 @@ private fun OkSapphireButton(
                 .fillMaxSize()
                 .padding(bottom = if (isPressed) 1.dp else 3.dp)
                 .offset(y = if (isPressed) 1.5.dp else 0.dp)
-                .clip(CircleShape)
+                .clip(shape)
                 .background(
                     Brush.verticalGradient(
                         0.0f to NokiaColors.OkTop,
@@ -491,7 +532,7 @@ private fun OkSapphireButton(
                         1.0f to NokiaColors.OkBottom
                     )
                 )
-                .border(2.dp, NokiaColors.OkBorder, CircleShape),
+                .border(2.dp, NokiaColors.OkBorder, shape),
             contentAlignment = Alignment.Center
         ) {
             Text(
