@@ -1,10 +1,14 @@
 package kz.nokia.shell
 
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -15,6 +19,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
@@ -27,10 +32,36 @@ import kz.nokia.shell.ui.hideSystemBars
 import kz.nokia.shell.ui.screens.NokiaShellScreen
 import kz.nokia.shell.ui.theme.NokiaShellTheme
 
+/**
+ * Определяет действие для `MainActivity` при переходе в `ON_STOP`:
+ * - если экран погас (`!isScreenInteractive`), возвращает на главный экран [ShellAction.ReturnHome];
+ * - если экран включён и не открыт системный диалог администратора, закрывает админ-меню;
+ * - при активном системном диалоге админ-меню на включённом экране возвращает `null`.
+ */
+internal fun resolveOnStopShellAction(
+    keepAdminOpenOnNextStop: Boolean,
+    isScreenInteractive: Boolean
+): ShellAction? = when {
+    !isScreenInteractive -> ShellAction.ReturnHome
+    !keepAdminOpenOnNextStop -> ShellAction.CloseAdminIfOpen
+    else -> null
+}
+
 class MainActivity : ComponentActivity() {
 
     private lateinit var viewModel: ShellViewModel
     private var keepAdminOpenOnNextStop = false
+    private var screenOffReceiverRegistered = false
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            keepAdminOpenOnNextStop = false
+            if (::viewModel.isInitialized) {
+                viewModel.dispatch(ShellAction.ReturnHome, emitFeedback = false)
+            }
+        }
+    }
 
     private val roleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -93,6 +124,14 @@ class MainActivity : ComponentActivity() {
         )
         viewModel = ViewModelProvider(this, factory)[ShellViewModel::class.java]
 
+        ContextCompat.registerReceiver(
+            this,
+            screenOffReceiver,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        screenOffReceiverRegistered = true
+
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 when (event) {
@@ -112,8 +151,16 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Lifecycle.Event.ON_STOP -> {
-                        if (!keepAdminOpenOnNextStop) {
-                            viewModel.dispatch(ShellAction.CloseAdminIfOpen, emitFeedback = false)
+                        val isScreenInteractive = getSystemService(PowerManager::class.java)?.isInteractive ?: true
+                        val stopAction = resolveOnStopShellAction(
+                            keepAdminOpenOnNextStop = keepAdminOpenOnNextStop,
+                            isScreenInteractive = isScreenInteractive
+                        )
+                        if (stopAction == ShellAction.ReturnHome) {
+                            keepAdminOpenOnNextStop = false
+                        }
+                        if (stopAction != null) {
+                            viewModel.dispatch(stopAction, emitFeedback = false)
                         }
                         app.releaseMonitors()
                     }
@@ -172,6 +219,19 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) {
             hideSystemBars()
         }
+    }
+
+    override fun onDestroy() {
+        if (screenOffReceiverRegistered) {
+            try {
+                unregisterReceiver(screenOffReceiver)
+            } catch (_: IllegalArgumentException) {
+                // Already unregistered.
+            } finally {
+                screenOffReceiverRegistered = false
+            }
+        }
+        super.onDestroy()
     }
 
     private fun handleAdminHostAction(app: NokiaApplication, action: AdminHostAction) {
