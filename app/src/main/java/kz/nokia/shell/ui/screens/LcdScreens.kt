@@ -3,7 +3,6 @@ package kz.nokia.shell.ui.screens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -385,10 +383,7 @@ fun LcdSoftBar(
     onRightLongClick: (() -> Unit)? = null,
     centerLabel: String? = null,
     onCenterClick: (() -> Unit)? = null,
-    labelFontSizeSp: Int = 14,
-    leftLabelFontSizeSp: Int = labelFontSizeSp,
-    rightLabelFontSizeSp: Int = labelFontSizeSp,
-    leftHighlighted: Boolean? = null
+    labelFontSizeSp: Int = 14
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         HorizontalDivider(
@@ -399,14 +394,14 @@ fun LcdSoftBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(NokiaColors.LcdSoftBarBg)
-                .padding(horizontal = 12.dp, vertical = if (leftHighlighted != null) 6.dp else 9.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .then(
-                        if (leftHighlighted == null && onLeftClick != null && leftLabel.isNotEmpty()) {
+                        if (onLeftClick != null && leftLabel.isNotEmpty()) {
                             Modifier.clickable(onClick = onLeftClick)
                         } else {
                             Modifier
@@ -414,45 +409,15 @@ fun LcdSoftBar(
                     ),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (leftHighlighted != null) {
-                    val pillShape = RoundedCornerShape(6.dp)
-                    Box(
-                        modifier = Modifier
-                            .clip(pillShape)
-                            .background(
-                                if (leftHighlighted) NokiaColors.LcdInkPrimary else Color.Transparent
-                            )
-                            .border(1.5.dp, NokiaColors.LcdInkPrimary, pillShape)
-                            .then(
-                                if (onLeftClick != null && leftLabel.isNotEmpty()) {
-                                    Modifier.clickable(onClick = onLeftClick)
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = leftLabel,
-                            color = if (leftHighlighted) NokiaColors.LcdBackground else NokiaColors.LcdInkPrimary,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = leftLabelFontSizeSp.sp,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                } else {
-                    Text(
-                        text = leftLabel,
-                        color = NokiaColors.LcdInkPrimary,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = leftLabelFontSizeSp.sp,
-                        fontWeight = FontWeight.Black,
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = leftLabel,
+                    color = NokiaColors.LcdInkPrimary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = labelFontSizeSp.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
 
             if (centerLabel != null) {
@@ -498,7 +463,7 @@ fun LcdSoftBar(
                     text = rightLabel,
                     color = NokiaColors.LcdInkPrimary,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = rightLabelFontSizeSp.sp,
+                    fontSize = labelFontSizeSp.sp,
                     fontWeight = FontWeight.Black,
                     maxLines = 1,
                     softWrap = false
