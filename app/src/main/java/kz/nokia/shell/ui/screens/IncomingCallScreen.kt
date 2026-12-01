@@ -136,7 +136,6 @@ fun IncomingCallLcdContent(
 fun ActiveCallLcdContent(
     call: ActiveCallState,
     onToggleSpeakerClick: () -> Unit,
-    onHangupClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var elapsedSeconds by remember(call.callId, call.connectedAtElapsedMs) {
@@ -267,10 +266,9 @@ fun ActiveCallLcdContent(
         LcdSoftBar(
             leftLabel = if (call.isSpeakerOn) "Обычная" else "Громкая",
             onLeftClick = onToggleSpeakerClick,
-            rightLabel = "Сброс",
-            onRightClick = onHangupClick,
+            rightLabel = "",
+            onRightClick = null,
             leftLabelFontSizeSp = 18,
-            rightLabelFontSizeSp = 17,
             leftHighlighted = call.isSpeakerOn
         )
     }

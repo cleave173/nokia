@@ -167,4 +167,36 @@ class CallStateModelsTest {
         assertTrue(CallAudioRouteSelector.resolveEffectiveSpeakerOn(desiredSpeakerOn = null, actualSpeakerOn = true))
         assertFalse(CallAudioRouteSelector.resolveEffectiveSpeakerOn(desiredSpeakerOn = null, actualSpeakerOn = false))
     }
+
+    @Test
+    fun `call keys disable RightSoft, LongRightSoft and Ok during active or dialing calls`() {
+        listOf(CallPhase.Dialing, CallPhase.Active, CallPhase.Holding).forEach { phase ->
+            assertEquals(CallKeyCommand.NONE, resolveCallKeyCommand(phase, CallScreenKey.RIGHT_SOFT))
+            assertEquals(CallKeyCommand.NONE, resolveCallKeyCommand(phase, CallScreenKey.LONG_RIGHT_SOFT))
+            assertEquals(CallKeyCommand.NONE, resolveCallKeyCommand(phase, CallScreenKey.OK))
+            assertEquals(CallKeyCommand.NONE, resolveCallKeyCommand(phase, CallScreenKey.GREEN_CALL))
+            assertEquals(CallKeyCommand.HANGUP_OR_REJECT, resolveCallKeyCommand(phase, CallScreenKey.RED_HANGUP))
+            assertEquals(CallKeyCommand.TOGGLE_SPEAKER, resolveCallKeyCommand(phase, CallScreenKey.LEFT_SOFT))
+            assertEquals(CallKeyCommand.VOLUME_UP, resolveCallKeyCommand(phase, CallScreenKey.UP))
+            assertEquals(CallKeyCommand.VOLUME_DOWN, resolveCallKeyCommand(phase, CallScreenKey.DOWN))
+        }
+
+        assertEquals(CallKeyCommand.ANSWER, resolveCallKeyCommand(CallPhase.Incoming, CallScreenKey.LEFT_SOFT))
+        assertEquals(CallKeyCommand.ANSWER, resolveCallKeyCommand(CallPhase.Incoming, CallScreenKey.OK))
+        assertEquals(CallKeyCommand.ANSWER, resolveCallKeyCommand(CallPhase.Incoming, CallScreenKey.GREEN_CALL))
+        assertEquals(
+            CallKeyCommand.HANGUP_OR_REJECT,
+            resolveCallKeyCommand(CallPhase.Incoming, CallScreenKey.RIGHT_SOFT)
+        )
+        assertEquals(
+            CallKeyCommand.HANGUP_OR_REJECT,
+            resolveCallKeyCommand(CallPhase.Incoming, CallScreenKey.LONG_RIGHT_SOFT)
+        )
+        assertEquals(
+            CallKeyCommand.HANGUP_OR_REJECT,
+            resolveCallKeyCommand(CallPhase.Incoming, CallScreenKey.RED_HANGUP)
+        )
+        assertEquals(CallKeyCommand.NONE, resolveCallKeyCommand(CallPhase.Incoming, CallScreenKey.UP))
+        assertEquals(CallKeyCommand.NONE, resolveCallKeyCommand(CallPhase.Incoming, CallScreenKey.DOWN))
+    }
 }

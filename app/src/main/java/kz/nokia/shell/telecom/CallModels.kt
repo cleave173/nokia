@@ -126,3 +126,42 @@ object CallAudioRouteSelector {
         actualSpeakerOn: Boolean
     ): Boolean = desiredSpeakerOn ?: actualSpeakerOn
 }
+
+enum class CallScreenKey {
+    LEFT_SOFT,
+    RIGHT_SOFT,
+    LONG_RIGHT_SOFT,
+    OK,
+    GREEN_CALL,
+    RED_HANGUP,
+    UP,
+    DOWN
+}
+
+enum class CallKeyCommand {
+    ANSWER,
+    HANGUP_OR_REJECT,
+    TOGGLE_SPEAKER,
+    VOLUME_UP,
+    VOLUME_DOWN,
+    NONE
+}
+
+/**
+ * Определяет действие аппаратной кнопки на экране звонка: во время исходящего вызова и разговора
+ * (`phase != CallPhase.Incoming`) сброс выполняется только красной кнопкой (`RED_HANGUP`),
+ * а правая софт-кнопка и `OK` отключены для предотвращения случайных нажатий.
+ */
+fun resolveCallKeyCommand(phase: CallPhase, key: CallScreenKey): CallKeyCommand {
+    val isIncoming = phase == CallPhase.Incoming
+    return when (key) {
+        CallScreenKey.LEFT_SOFT -> if (isIncoming) CallKeyCommand.ANSWER else CallKeyCommand.TOGGLE_SPEAKER
+        CallScreenKey.RIGHT_SOFT,
+        CallScreenKey.LONG_RIGHT_SOFT -> if (isIncoming) CallKeyCommand.HANGUP_OR_REJECT else CallKeyCommand.NONE
+        CallScreenKey.OK -> if (isIncoming) CallKeyCommand.ANSWER else CallKeyCommand.NONE
+        CallScreenKey.GREEN_CALL -> if (isIncoming) CallKeyCommand.ANSWER else CallKeyCommand.NONE
+        CallScreenKey.RED_HANGUP -> CallKeyCommand.HANGUP_OR_REJECT
+        CallScreenKey.UP -> if (!isIncoming) CallKeyCommand.VOLUME_UP else CallKeyCommand.NONE
+        CallScreenKey.DOWN -> if (!isIncoming) CallKeyCommand.VOLUME_DOWN else CallKeyCommand.NONE
+    }
+}

@@ -29,7 +29,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kz.nokia.shell.system.VolumeChannel
+import kz.nokia.shell.telecom.CallKeyCommand
 import kz.nokia.shell.telecom.CallPhase
+import kz.nokia.shell.telecom.CallScreenKey
+import kz.nokia.shell.telecom.resolveCallKeyCommand
 import kz.nokia.shell.ui.components.NokiaHardwareFrame
 import kz.nokia.shell.ui.configureLockScreenWindow
 import kz.nokia.shell.ui.hideSystemBars
@@ -164,32 +167,16 @@ class CallActivity : ComponentActivity() {
                             battery = battery,
                             isSilentMode = isSilent,
                             isFlashlightOn = isFlashlightOn,
-                            onLeftSoft = {
-                                if (isIncoming) app.callStateRepository.answer()
-                                else app.callStateRepository.toggleSpeaker()
-                            },
-                            onRightSoft = { app.callStateRepository.hangupOrReject() },
-                            onLongRightSoft = { app.callStateRepository.hangupOrReject() },
-                            onGreenCall = {
-                                if (isIncoming) app.callStateRepository.answer()
-                            },
-                            onRedHangup = { app.callStateRepository.hangupOrReject() },
-                            onUp = {
-                                if (!isIncoming) {
-                                    app.volumeController.adjust(VolumeChannel.CALL, +1, showSystemUi = true)
-                                }
-                            },
-                            onDown = {
-                                if (!isIncoming) {
-                                    app.volumeController.adjust(VolumeChannel.CALL, -1, showSystemUi = true)
-                                }
-                            },
+                            onLeftSoft = { dispatchCallKey(app, call.phase, CallScreenKey.LEFT_SOFT) },
+                            onRightSoft = { dispatchCallKey(app, call.phase, CallScreenKey.RIGHT_SOFT) },
+                            onLongRightSoft = { dispatchCallKey(app, call.phase, CallScreenKey.LONG_RIGHT_SOFT) },
+                            onGreenCall = { dispatchCallKey(app, call.phase, CallScreenKey.GREEN_CALL) },
+                            onRedHangup = { dispatchCallKey(app, call.phase, CallScreenKey.RED_HANGUP) },
+                            onUp = { dispatchCallKey(app, call.phase, CallScreenKey.UP) },
+                            onDown = { dispatchCallKey(app, call.phase, CallScreenKey.DOWN) },
                             onLeft = {},
                             onRight = {},
-                            onOk = {
-                                if (isIncoming) app.callStateRepository.answer()
-                                else app.callStateRepository.toggleSpeaker()
-                            },
+                            onOk = { dispatchCallKey(app, call.phase, CallScreenKey.OK) },
                             onDigitClick = { ch ->
                                 if (!isIncoming) app.callStateRepository.sendDtmf(ch)
                             },
@@ -217,10 +204,6 @@ class CallActivity : ComponentActivity() {
                                         onTouchDown(null)
                                         app.callStateRepository.toggleSpeaker()
                                     },
-                                    onHangupClick = {
-                                        onTouchDown(null)
-                                        app.callStateRepository.hangupOrReject()
-                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -244,6 +227,21 @@ class CallActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    private fun dispatchCallKey(
+        app: NokiaApplication,
+        phase: CallPhase,
+        key: CallScreenKey
+    ) {
+        when (resolveCallKeyCommand(phase, key)) {
+            CallKeyCommand.ANSWER -> app.callStateRepository.answer()
+            CallKeyCommand.HANGUP_OR_REJECT -> app.callStateRepository.hangupOrReject()
+            CallKeyCommand.TOGGLE_SPEAKER -> app.callStateRepository.toggleSpeaker()
+            CallKeyCommand.VOLUME_UP -> app.volumeController.adjust(VolumeChannel.CALL, +1, showSystemUi = true)
+            CallKeyCommand.VOLUME_DOWN -> app.volumeController.adjust(VolumeChannel.CALL, -1, showSystemUi = true)
+            CallKeyCommand.NONE -> Unit
         }
     }
 
